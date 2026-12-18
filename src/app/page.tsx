@@ -9,9 +9,10 @@ import {
   Sparkles,
   MessageSquare,
   LogOut,
+  User,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
-import ChatPanel from "@/components/ChatPanel";
+import ChatPanel, { type AIProvider } from "@/components/ChatPanel";
 import CodePanel from "@/components/CodePanel";
 import PreviewPanel from "@/components/PreviewPanel";
 import BackendPanel from "@/components/BackendPanel";
@@ -37,12 +38,18 @@ export default function BuilderPage() {
   const [showBackend, setShowBackend] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [showSettings, setShowSettings] = useState(false);
+  const [provider, setProvider] = useState<AIProvider>("gemini");
+  const [model, setModel] = useState("gemini-2.0-flash");
+  const [creditsRemaining, setCreditsRemaining] = useState(5);
+  const [creditsUsed, setCreditsUsed] = useState(0);
+  const [dailyLimit, setDailyLimit] = useState(5);
 
   useEffect(() => {
     const saved = localStorage.getItem("vibe-project");
     if (saved) {
       try {
         const p: Project = JSON.parse(saved);
+        p.backend = { type: p.backend?.type || "none" };
         setProject(p);
         setActivePath(p.files[0]?.path || null);
         return;
@@ -63,9 +70,21 @@ export default function BuilderPage() {
 
   useEffect(() => {
     if (project) {
-      localStorage.setItem("vibe-project", JSON.stringify(project));
+      const safe = { ...project, backend: { type: project.backend?.type || "none" } };
+      localStorage.setItem("vibe-project", JSON.stringify(safe));
     }
   }, [project]);
+
+  useEffect(() => {
+    fetch("/api/credits")
+      .then((r) => r.json())
+      .then((d) => {
+        if (typeof d.remaining === "number") setCreditsRemaining(d.remaining);
+        if (typeof d.used === "number") setCreditsUsed(d.used);
+        if (typeof d.dailyLimit === "number") setDailyLimit(d.dailyLimit);
+      })
+      .catch(() => {});
+  }, []);
 
   const updateFiles = useCallback((files: FileNode[]) => {
     setProject((p) => (p ? { ...p, files, updatedAt: Date.now() } : p));
@@ -105,19 +124,24 @@ export default function BuilderPage() {
         body: JSON.stringify({
           prompt: text,
           files: project.files,
-          backend: project.backend,
+          backend: { type: project.backend.type },
           history: project.messages.slice(-8),
           apiKey: apiKey || undefined,
+          model,
+          provider,
         }),
       });
 
       const data = await res.json();
 
+      if (data.credits) {
+        setCreditsRemaining(data.credits.remaining ?? creditsRemaining);
+        setCreditsUsed(data.credits.used ?? creditsUsed);
+      }
+      if (data.dailyLimit) setDailyLimit(data.dailyLimit);
+
       if (data.error) {
-        addMessage({
-          role: "assistant",
-          content: `Error: ${data.error}\n\nTip: Add a free Groq API key in Settings.`,
-        });
+        addMessage({ role: "assistant", content: data.error });
       } else {
         addMessage({
           role: "assistant",
@@ -126,13 +150,13 @@ export default function BuilderPage() {
         if (data.files && Array.isArray(data.files)) {
           updateFiles(data.files);
           if (data.files[0]) setActivePath(data.files[0].path);
+          setDesktopRightTab("preview");
         }
       }
     } catch {
       addMessage({
         role: "assistant",
-        content:
-          "Network error. Edit code manually in Code tab.\n\nAdd free Groq key from console.groq.com in Settings.",
+        content: "Network error. Add Gemini API key in Settings (aistudio.google.com/apikey).",
       });
     } finally {
       setIsGenerating(false);
@@ -147,6 +171,19 @@ export default function BuilderPage() {
     );
   }
 
+  const chatProps = {
+    messages: project.messages,
+    onSend: handleSend,
+    isGenerating,
+    creditsRemaining,
+    creditsUsed,
+    dailyLimit,
+    provider,
+    model,
+    onProviderChange: setProvider,
+    onModelChange: setModel,
+  };
+
   return (
     <div className="h-[100dvh] flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
       <header className="h-12 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3 safe-area">
@@ -160,6 +197,9 @@ export default function BuilderPage() {
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          <span className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums">
+            {creditsRemaining}/{dailyLimit}
+          </span>
           <button
             onClick={() => setShowBackend(true)}
             className={cn(
@@ -182,6 +222,10 @@ export default function BuilderPage() {
             <Settings className="w-4 h-4" />
           </button>
 
+          <a href="/account" className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800" title="Account">
+            <User className="w-4 h-4" />
+          </a>
+
           <button
             onClick={() => signOut({ callbackUrl: "/login" })}
             className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800"
@@ -194,7 +238,7 @@ export default function BuilderPage() {
 
       <div className="hidden md:flex flex-1 min-h-0">
         <div className="w-[380px] shrink-0 border-r border-zinc-800">
-          <ChatPanel messages={project.messages} onSend={handleSend} isGenerating={isGenerating} />
+          <ChatPanel {...chatProps} />
         </div>
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center gap-1 px-3 py-2 border-b border-zinc-800">
@@ -219,7 +263,7 @@ export default function BuilderPage() {
           </div>
           <div className="flex-1 min-h-0">
             {desktopRightTab === "preview" ? (
-              <PreviewPanel htmlContent="" />
+              <PreviewPanel files={project.files} />
             ) : (
               <CodePanel
                 files={project.files}
@@ -234,10 +278,8 @@ export default function BuilderPage() {
 
       <div className="md:hidden flex-1 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0 overflow-hidden">
-          {mobileTab === "chat" && (
-            <ChatPanel messages={project.messages} onSend={handleSend} isGenerating={isGenerating} />
-          )}
-          {mobileTab === "preview" && <PreviewPanel htmlContent="" />}
+          {mobileTab === "chat" && <ChatPanel {...chatProps} />}
+          {mobileTab === "preview" && <PreviewPanel files={project.files} />}
           {mobileTab === "code" && (
             <CodePanel
               files={project.files}
@@ -288,7 +330,7 @@ export default function BuilderPage() {
         <BackendPanel
           config={project.backend}
           onChange={(backend) =>
-            setProject({ ...project, backend, updatedAt: Date.now() })
+            setProject({ ...project, backend: { type: backend.type }, updatedAt: Date.now() })
           }
           onClose={() => setShowBackend(false)}
         />
@@ -303,18 +345,23 @@ export default function BuilderPage() {
                 Signed in as {session.user.email || session.user.name}
               </p>
             )}
+            <p className="text-xs text-zinc-400">
+              Credits: {creditsRemaining}/{dailyLimit} (used {creditsUsed} today)
+            </p>
             <div>
               <label className="block text-xs text-zinc-400 mb-1.5">
-                Free AI API Key (Groq)
+                AI API Key (Gemini free)
               </label>
               <input
                 type="password"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="gsk_..."
+                placeholder="AIza... or gsk_..."
                 className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2.5 text-sm text-zinc-200 focus:outline-none focus:ring-1 focus:ring-emerald-500/40"
               />
-              <p className="text-xs text-zinc-500 mt-2">Free key: console.groq.com</p>
+              <p className="text-xs text-zinc-500 mt-2">
+                Gemini: aistudio.google.com/apikey · Or GEMINI_API_KEY on Vercel
+              </p>
             </div>
             <button
               onClick={() => setShowSettings(false)}
