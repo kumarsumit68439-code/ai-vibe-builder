@@ -6,9 +6,11 @@ import {
   Eye,
   Database,
   Settings,
-  Github,
   Sparkles,
+  MessageSquare,
+  LogOut,
 } from "lucide-react";
+import { useSession, signOut } from "next-auth/react";
 import ChatPanel from "@/components/ChatPanel";
 import CodePanel from "@/components/CodePanel";
 import PreviewPanel from "@/components/PreviewPanel";
@@ -17,17 +19,19 @@ import {
   Project,
   Message,
   FileNode,
-  BackendConfig,
   DEFAULT_FILES,
   cn,
 } from "@/lib/utils";
 import { v4 as uuidv4 } from "uuid";
 
-type RightTab = "preview" | "code";
+type MobileTab = "chat" | "preview" | "code";
+type DesktopRightTab = "preview" | "code";
 
 export default function BuilderPage() {
+  const { data: session } = useSession();
   const [project, setProject] = useState<Project | null>(null);
-  const [rightTab, setRightTab] = useState<RightTab>("preview");
+  const [desktopRightTab, setDesktopRightTab] = useState<DesktopRightTab>("preview");
+  const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
   const [activePath, setActivePath] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [showBackend, setShowBackend] = useState(false);
@@ -112,7 +116,7 @@ export default function BuilderPage() {
       if (data.error) {
         addMessage({
           role: "assistant",
-          content: `Error: ${data.error}\n\nTip: Add a free Groq API key in Settings for real code generation.`,
+          content: `Error: ${data.error}\n\nTip: Add a free Groq API key in Settings.`,
         });
       } else {
         addMessage({
@@ -124,11 +128,11 @@ export default function BuilderPage() {
           if (data.files[0]) setActivePath(data.files[0].path);
         }
       }
-    } catch (err: any) {
+    } catch {
       addMessage({
         role: "assistant",
         content:
-          "Network error or API unavailable. You can edit code manually in the Code tab.\n\nTo enable AI: get a free key from https://console.groq.com and paste it in Settings.",
+          "Network error. Edit code manually in Code tab.\n\nAdd free Groq key from console.groq.com in Settings.",
       });
     } finally {
       setIsGenerating(false);
@@ -137,95 +141,84 @@ export default function BuilderPage() {
 
   if (!project) {
     return (
-      <div className="h-screen flex items-center justify-center bg-zinc-950 text-zinc-400">
+      <div className="h-[100dvh] flex items-center justify-center bg-zinc-950 text-zinc-400">
         Loading...
       </div>
     );
   }
 
   return (
-    <div className="h-screen flex flex-col bg-zinc-950 text-zinc-100">
-      <header className="h-12 border-b border-zinc-800 flex items-center justify-between px-4 shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-emerald-400" />
-            <span className="font-semibold text-sm tracking-tight">AI Vibe Builder</span>
-          </div>
-          <span className="text-zinc-600">|</span>
+    <div className="h-[100dvh] flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
+      <header className="h-12 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3 safe-area">
+        <div className="flex items-center gap-2 min-w-0">
+          <Sparkles className="w-5 h-5 text-emerald-400 shrink-0" />
           <input
             value={project.name}
             onChange={(e) => setProject({ ...project, name: e.target.value })}
-            className="bg-transparent text-sm text-zinc-300 focus:outline-none focus:text-white max-w-[180px]"
+            className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[140px] sm:max-w-[200px] truncate"
           />
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             onClick={() => setShowBackend(true)}
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition",
+              "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs transition",
               project.backend.type !== "none"
-                ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                ? "bg-emerald-500/15 text-emerald-400"
+                : "text-zinc-400 hover:bg-zinc-800"
             )}
           >
             <Database className="w-3.5 h-3.5" />
-            {project.backend.type === "none" ? "Connect Backend" : project.backend.type}
+            <span className="hidden sm:inline">
+              {project.backend.type === "none" ? "Backend" : project.backend.type}
+            </span>
           </button>
 
           <button
             onClick={() => setShowSettings(true)}
-            className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition"
-            title="Settings / API Key"
+            className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800"
           >
             <Settings className="w-4 h-4" />
           </button>
 
-          <a
-            href="https://github.com/kumarsumit68439-code/ai-vibe-builder"
-            target="_blank"
-            rel="noreferrer"
-            className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition"
-            title="GitHub"
+          <button
+            onClick={() => signOut({ callbackUrl: "/login" })}
+            className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800"
+            title="Sign out"
           >
-            <Github className="w-4 h-4" />
-          </a>
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </header>
 
-      <div className="flex-1 flex min-h-0">
-        <div className="w-[380px] shrink-0">
-          <ChatPanel
-            messages={project.messages}
-            onSend={handleSend}
-            isGenerating={isGenerating}
-          />
+      <div className="hidden md:flex flex-1 min-h-0">
+        <div className="w-[380px] shrink-0 border-r border-zinc-800">
+          <ChatPanel messages={project.messages} onSend={handleSend} isGenerating={isGenerating} />
         </div>
-
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center gap-1 px-3 py-2 border-b border-zinc-800">
             <button
-              onClick={() => setRightTab("preview")}
+              onClick={() => setDesktopRightTab("preview")}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition",
-                rightTab === "preview" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-zinc-200"
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs",
+                desktopRightTab === "preview" ? "bg-zinc-800 text-white" : "text-zinc-400"
               )}
             >
               <Eye className="w-3.5 h-3.5" /> Preview
             </button>
             <button
-              onClick={() => setRightTab("code")}
+              onClick={() => setDesktopRightTab("code")}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition",
-                rightTab === "code" ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-zinc-200"
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs",
+                desktopRightTab === "code" ? "bg-zinc-800 text-white" : "text-zinc-400"
               )}
             >
               <Code2 className="w-3.5 h-3.5" /> Code
             </button>
           </div>
-
           <div className="flex-1 min-h-0">
-            {rightTab === "preview" ? (
+            {desktopRightTab === "preview" ? (
               <PreviewPanel htmlContent="" />
             ) : (
               <CodePanel
@@ -239,42 +232,96 @@ export default function BuilderPage() {
         </div>
       </div>
 
+      <div className="md:hidden flex-1 min-h-0 flex flex-col">
+        <div className="flex-1 min-h-0 overflow-hidden">
+          {mobileTab === "chat" && (
+            <ChatPanel messages={project.messages} onSend={handleSend} isGenerating={isGenerating} />
+          )}
+          {mobileTab === "preview" && <PreviewPanel htmlContent="" />}
+          {mobileTab === "code" && (
+            <CodePanel
+              files={project.files}
+              activePath={activePath}
+              onSelectFile={setActivePath}
+              onUpdateFile={updateFileContent}
+            />
+          )}
+        </div>
+
+        <nav className="shrink-0 border-t border-zinc-800 bg-zinc-950 pb-safe">
+          <div className="flex items-center justify-around h-14">
+            <button
+              onClick={() => setMobileTab("chat")}
+              className={cn(
+                "flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]",
+                mobileTab === "chat" ? "text-emerald-400" : "text-zinc-500"
+              )}
+            >
+              <MessageSquare className="w-5 h-5" />
+              <span className="text-[10px]">Chat</span>
+            </button>
+            <button
+              onClick={() => setMobileTab("preview")}
+              className={cn(
+                "flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]",
+                mobileTab === "preview" ? "text-emerald-400" : "text-zinc-500"
+              )}
+            >
+              <Eye className="w-5 h-5" />
+              <span className="text-[10px]">Preview</span>
+            </button>
+            <button
+              onClick={() => setMobileTab("code")}
+              className={cn(
+                "flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]",
+                mobileTab === "code" ? "text-emerald-400" : "text-zinc-500"
+              )}
+            >
+              <Code2 className="w-5 h-5" />
+              <span className="text-[10px]">Code</span>
+            </button>
+          </div>
+        </nav>
+      </div>
+
       {showBackend && (
         <BackendPanel
           config={project.backend}
-          onChange={(backend) => setProject({ ...project, backend, updatedAt: Date.now() })}
+          onChange={(backend) =>
+            setProject({ ...project, backend, updatedAt: Date.now() })
+          }
           onClose={() => setShowBackend(false)}
         />
       )}
 
       {showSettings && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md bg-zinc-900 border border-zinc-700 rounded-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4">
+          <div className="w-full sm:max-w-md bg-zinc-900 border border-zinc-700 rounded-t-2xl sm:rounded-2xl p-5 space-y-4 pb-safe">
             <h2 className="font-medium text-zinc-100">Settings</h2>
+            {session?.user && (
+              <p className="text-xs text-zinc-400">
+                Signed in as {session.user.email || session.user.name}
+              </p>
+            )}
             <div>
-              <label className="block text-xs text-zinc-400 mb-1.5">Free AI API Key (Groq recommended)</label>
+              <label className="block text-xs text-zinc-400 mb-1.5">
+                Free AI API Key (Groq)
+              </label>
               <input
                 type="password"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="gsk_... or sk-or-..."
-                className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:ring-1 focus:ring-emerald-500/40"
+                placeholder="gsk_..."
+                className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2.5 text-sm text-zinc-200 focus:outline-none focus:ring-1 focus:ring-emerald-500/40"
               />
-              <p className="text-xs text-zinc-500 mt-2">
-                Get free key:{" "}
-                <a href="https://console.groq.com" target="_blank" className="text-emerald-400 hover:underline">
-                  console.groq.com
-                </a>
-              </p>
+              <p className="text-xs text-zinc-500 mt-2">Free key: console.groq.com</p>
             </div>
-            <div className="flex justify-end">
-              <button
-                onClick={() => setShowSettings(false)}
-                className="px-4 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white"
-              >
-                Done
-              </button>
-            </div>
+            <button
+              onClick={() => setShowSettings(false)}
+              className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium"
+            >
+              Done
+            </button>
           </div>
         </div>
       )}
