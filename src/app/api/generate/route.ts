@@ -49,28 +49,31 @@ export async function POST(req: NextRequest) {
         ? `User backend: ${backend.type}. Use env vars for secrets, never hardcode keys.`
         : "No backend connected. Prefer local state.";
 
-    const system = `You are an expert full-stack engineer in an AI App Builder.
-Build production-quality Next.js + React + Tailwind (App Router) code.
+    const system = `You are an expert full-stack engineer in an AI App Builder (like Lovable).
+Build production UI with Next.js-style files that ALSO work in a browser React preview.
 
 Rules:
 - Short natural language reply first.
-- Then a JSON block with updated files when code changes.
-- TypeScript, Tailwind, modern React.
+- ALWAYS return a JSON code block with updated files when generating UI.
+- Prefer a single main file: app/page.tsx — a default export function component.
+- Use ONLY React (hooks: useState, useEffect) and Tailwind className strings.
+- Do NOT import next/link, next/image, or external packages except React.
+- Make the UI look complete and interactive (buttons, state, layout).
 - ${backendHint}
 
 Current files:
 ${fileSummary}
 
-End with JSON when changing code:
+REQUIRED format when changing code:
 \`\`\`json
 {
-  "message": "What you did",
+  "message": "What you built",
   "files": [
-    { "path": "app/page.tsx", "content": "...full content...", "language": "tsx" }
+    { "path": "app/page.tsx", "content": "export default function App() {\\n  return (\\n    <main className=\\"min-h-screen p-8 bg-zinc-950 text-white\\">...</main>\\n  );\\n}\\n", "language": "tsx" }
   ]
 }
 \`\`\`
-Only include changed/created files.`;
+Include FULL file content for every changed file. Always include app/page.tsx as the main screen.`;
 
     const messages = [
       { role: "system", content: system },
@@ -237,17 +240,48 @@ Only include changed/created files.`;
 
     let updatedFiles = files;
     let message = content;
+
     const jsonMatch = content.match(/```json\s*([\s\S]*?)```/);
     if (jsonMatch) {
       try {
         const parsed = JSON.parse(jsonMatch[1]);
         if (parsed.message) message = parsed.message;
-        if (Array.isArray(parsed.files)) {
-          const map = new Map((files || []).map((f: { path: string }) => [f.path, f]));
-          for (const f of parsed.files) map.set(f.path, f);
+        if (Array.isArray(parsed.files) && parsed.files.length) {
+          const map = new Map(
+            (files || []).map((f: { path: string; content?: string; language?: string }) => [
+              f.path,
+              { ...f },
+            ])
+          );
+          for (const f of parsed.files) {
+            if (!f?.path || typeof f.content !== "string") continue;
+            map.set(f.path, {
+              path: f.path,
+              content: f.content,
+              language:
+                f.language ||
+                (f.path.endsWith(".tsx") || f.path.endsWith(".ts") ? "tsx" : "txt"),
+            });
+          }
           updatedFiles = Array.from(map.values());
         }
       } catch {}
+    }
+
+    if (updatedFiles === files || !updatedFiles?.length) {
+      const tsxMatch = content.match(/```(?:tsx|jsx|typescript|javascript)\s*([\s\S]*?)```/);
+      if (tsxMatch && tsxMatch[1].trim().length > 20) {
+        const map = new Map((files || []).map((f: any) => [f.path, { ...f }]));
+        map.set("app/page.tsx", {
+          path: "app/page.tsx",
+          content: tsxMatch[1].trim(),
+          language: "tsx",
+        });
+        updatedFiles = Array.from(map.values());
+        if (!jsonMatch) {
+          message = content.replace(/```[\s\S]*?```/g, "").trim() || "Updated app/page.tsx";
+        }
+      }
     }
 
     return NextResponse.json({
