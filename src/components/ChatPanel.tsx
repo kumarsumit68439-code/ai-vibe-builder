@@ -16,6 +16,9 @@ interface ChatPanelProps {
   model?: string;
   onProviderChange?: (p: AIProvider) => void;
   onModelChange?: (m: string) => void;
+  activeSkillName?: string | null;
+  backendType?: string;
+  activityLabel?: string | null;
 }
 
 export default function ChatPanel({
@@ -29,6 +32,9 @@ export default function ChatPanel({
   model = "gemini-3.8-flash",
   onProviderChange,
   onModelChange,
+  activeSkillName,
+  backendType,
+  activityLabel,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -55,10 +61,29 @@ export default function ChatPanel({
             <span className="text-sm font-medium text-zinc-200">Chat</span>
           </div>
           <span className="text-[11px] text-zinc-400 tabular-nums">
-            <span className="text-emerald-400">{creditsRemaining}</span>/{dailyLimit}
+            <span className="text-emerald-400">{creditsRemaining}</span>
             <span className="text-zinc-600"> · {creditsUsed} used</span>
           </span>
         </div>
+        {(activeSkillName || (backendType && backendType !== "none") || activityLabel) && (
+          <div className="flex flex-wrap gap-1.5">
+            {activityLabel && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 animate-pulse">
+                {activityLabel}
+              </span>
+            )}
+            {activeSkillName && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                Skill: {activeSkillName}
+              </span>
+            )}
+            {backendType && backendType !== "none" && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                Backend: {backendType}
+              </span>
+            )}
+          </div>
+        )}
         <div className="flex gap-2">
           <select
             value={provider}
@@ -71,7 +96,9 @@ export default function ChatPanel({
             className="flex-1 h-8 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 px-2 focus:outline-none focus:ring-1 focus:ring-emerald-500/40 max-w-[45%]"
           >
             {PROVIDERS.map((p) => (
-              <option key={p.id} value={p.id}>{p.label}</option>
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
             ))}
           </select>
           <select
@@ -80,7 +107,9 @@ export default function ChatPanel({
             className="flex-1 h-8 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 px-2 focus:outline-none focus:ring-1 focus:ring-emerald-500/40"
           >
             {models.map((m) => (
-              <option key={m.id} value={m.id}>{m.label}</option>
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
             ))}
           </select>
         </div>
@@ -93,7 +122,10 @@ export default function ChatPanel({
           </div>
         )}
         {messages.map((msg) => (
-          <div key={msg.id} className={cn("flex", msg.role === "user" ? "justify-end" : "justify-start")}>
+          <div
+            key={msg.id}
+            className={cn("flex", msg.role === "user" ? "justify-end" : "justify-start")}
+          >
             <div
               className={cn(
                 "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap",
