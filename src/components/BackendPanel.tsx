@@ -20,10 +20,29 @@ const BACKENDS: { type: BackendType; label: string; desc: string }[] = [
 
 export default function BackendPanel({ config, onChange, onClose }: BackendPanelProps) {
   const [local, setLocal] = useState<BackendConfig>(config);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  const save = () => {
-    onChange(local);
-    onClose();
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const res = await fetch("/api/backend-config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ backend: local }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to save");
+      }
+      onChange({ type: local.type });
+      onClose();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -61,19 +80,16 @@ export default function BackendPanel({ config, onChange, onClose }: BackendPanel
           {local.type === "supabase" && (
             <div className="space-y-3">
               <Field label="Project URL" value={local.supabaseUrl || ""} onChange={(v) => setLocal({ ...local, supabaseUrl: v })} placeholder="https://xxxx.supabase.co" />
-              <Field label="Anon / Public Key" value={local.supabaseAnonKey || ""} onChange={(v) => setLocal({ ...local, supabaseAnonKey: v })} placeholder="eyJ..." secret />
+              <Field label="Anon Key" value={local.supabaseAnonKey || ""} onChange={(v) => setLocal({ ...local, supabaseAnonKey: v })} placeholder="eyJ..." secret />
               <Field label="Service Role Key (optional)" value={local.supabaseServiceKey || ""} onChange={(v) => setLocal({ ...local, supabaseServiceKey: v })} placeholder="eyJ..." secret />
             </div>
           )}
-
           {local.type === "neon" && (
-            <Field label="Connection String" value={local.neonConnectionString || ""} onChange={(v) => setLocal({ ...local, neonConnectionString: v })} placeholder="postgresql://user:pass@ep-xxx.neon.tech/db" secret />
+            <Field label="Connection String" value={local.neonConnectionString || ""} onChange={(v) => setLocal({ ...local, neonConnectionString: v })} placeholder="postgresql://..." secret />
           )}
-
           {local.type === "mongodb" && (
-            <Field label="MongoDB URI" value={local.mongoUri || ""} onChange={(v) => setLocal({ ...local, mongoUri: v })} placeholder="mongodb+srv://user:pass@cluster.mongodb.net/db" secret />
+            <Field label="MongoDB URI" value={local.mongoUri || ""} onChange={(v) => setLocal({ ...local, mongoUri: v })} placeholder="mongodb+srv://..." secret />
           )}
-
           {local.type === "firebase" && (
             <div>
               <label className="block text-xs text-zinc-400 mb-1.5">Firebase Config (JSON)</label>
@@ -82,21 +98,17 @@ export default function BackendPanel({ config, onChange, onClose }: BackendPanel
                 onChange={(e) => setLocal({ ...local, firebaseConfig: e.target.value })}
                 rows={6}
                 className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-zinc-200 font-mono focus:outline-none focus:ring-1 focus:ring-emerald-500/40"
-                placeholder='{"apiKey": "...", "authDomain": "...", ...}'
+                placeholder='{"apiKey":"..."}'
               />
             </div>
           )}
-
-          <p className="text-xs text-zinc-500 leading-relaxed">
-            Keys stay in your browser (localStorage) for this MVP. Never commit real secrets to public repos.
-            AI will receive backend type so it can generate correct client code.
-          </p>
+          {error && <p className="text-xs text-red-400">{error}</p>}
         </div>
 
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-zinc-800">
-          <button onClick={onClose} className="px-4 py-2 text-sm rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition">Cancel</button>
-          <button onClick={save} className="px-4 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 transition">
-            <Check className="w-4 h-4" /> Save Connection
+          <button onClick={onClose} className="px-4 py-2 text-sm rounded-lg text-zinc-400 hover:bg-zinc-800">Cancel</button>
+          <button onClick={save} disabled={saving} className="px-4 py-2 text-sm rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 disabled:opacity-60">
+            <Check className="w-4 h-4" /> {saving ? "Saving..." : "Save Connection"}
           </button>
         </div>
       </div>
