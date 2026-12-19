@@ -47,8 +47,10 @@ export default function BuilderPage() {
   const [creditsRemaining, setCreditsRemaining] = useState(5);
   const [creditsUsed, setCreditsUsed] = useState(0);
   const [dailyLimit, setDailyLimit] = useState(5);
+  const [bonusCredits, setBonusCredits] = useState(0);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [activeSkillId, setActiveSkillId] = useState<string | null>(null);
+  const [activityLabel, setActivityLabel] = useState<string | null>(null);
 
   const userKey =
     (session?.user as { id?: string } | undefined)?.id || session?.user?.email || null;
@@ -56,7 +58,6 @@ export default function BuilderPage() {
   useEffect(() => {
     if (!userKey) return;
     let cancelled = false;
-
     (async () => {
       let loaded = false;
       try {
@@ -80,13 +81,9 @@ export default function BuilderPage() {
           if (pr.project.activeSkillId) setActiveSkillId(pr.project.activeSkillId);
           loaded = true;
         }
-        if (sk.configured && Array.isArray(sk.skills)) {
-          setSkills(sk.skills);
-        }
+        if (sk.configured && Array.isArray(sk.skills)) setSkills(sk.skills);
       } catch {}
-
       if (cancelled || loaded) return;
-
       const saved = localStorage.getItem(`vibe-project:${userKey}`);
       if (saved) {
         try {
@@ -115,7 +112,6 @@ export default function BuilderPage() {
         if (as) setActiveSkillId(as === "null" ? null : as);
       } catch {}
     })();
-
     return () => {
       cancelled = true;
     };
@@ -162,6 +158,7 @@ export default function BuilderPage() {
         if (typeof d.remaining === "number") setCreditsRemaining(d.remaining);
         if (typeof d.used === "number") setCreditsUsed(d.used);
         if (typeof d.dailyLimit === "number") setDailyLimit(d.dailyLimit);
+        if (typeof d.bonus === "number") setBonusCredits(d.bonus);
       })
       .catch(() => {});
   }, []);
@@ -190,8 +187,14 @@ export default function BuilderPage() {
     if (!project) return;
     addMessage({ role: "user", content: text });
     setIsGenerating(true);
+    const parts: string[] = ["Generating"];
+    const active = skills.find((s) => s.id === activeSkillId);
+    if (active) parts.push(`skill: ${active.name}`);
+    if (project.backend?.type && project.backend.type !== "none") {
+      parts.push(`backend: ${project.backend.type}`);
+    }
+    setActivityLabel(parts.join(" · "));
     try {
-      const active = skills.find((s) => s.id === activeSkillId);
       const res = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -210,12 +213,20 @@ export default function BuilderPage() {
       if (data.credits) {
         setCreditsRemaining(data.credits.remaining ?? creditsRemaining);
         setCreditsUsed(data.credits.used ?? creditsUsed);
+        if (typeof data.credits.bonus === "number") setBonusCredits(data.credits.bonus);
       }
       if (data.dailyLimit) setDailyLimit(data.dailyLimit);
       if (data.error) {
         addMessage({ role: "assistant", content: data.error });
       } else {
-        addMessage({ role: "assistant", content: data.message || "Updated." });
+        let reply = data.message || "Updated.";
+        if (data.usage?.skill || data.usage?.backend) {
+          const u = [];
+          if (data.usage.skill) u.push(`Skill: ${data.usage.skill}`);
+          if (data.usage.backend) u.push(`Backend: ${data.usage.backend}`);
+          reply = `${reply}\n\n_${u.join(" · ")}_`;
+        }
+        addMessage({ role: "assistant", content: reply });
         if (data.files && Array.isArray(data.files) && data.files.length) {
           updateFiles(data.files);
           const main =
@@ -231,6 +242,7 @@ export default function BuilderPage() {
       addMessage({ role: "assistant", content: "Network error. Try again." });
     } finally {
       setIsGenerating(false);
+      setActivityLabel(null);
     }
   };
 
@@ -246,13 +258,16 @@ export default function BuilderPage() {
     messages: project.messages,
     onSend: handleSend,
     isGenerating,
-    creditsRemaining,
+    creditsRemaining: creditsRemaining + bonusCredits,
     creditsUsed,
     dailyLimit,
     provider,
     model,
     onProviderChange: setProvider,
     onModelChange: setModel,
+    activeSkillName: skills.find((s) => s.id === activeSkillId)?.name || null,
+    backendType: project.backend?.type || "none",
+    activityLabel,
   };
 
   const activeSkillName = skills.find((s) => s.id === activeSkillId)?.name;
@@ -265,18 +280,25 @@ export default function BuilderPage() {
           <input
             value={project.name}
             onChange={(e) => setProject({ ...project, name: e.target.value })}
-            className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[120px] sm:max-w-[180px] truncate"
+            className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[100px] sm:max-w-[160px] truncate"
           />
           {activeSkillName && (
-            <span className="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 truncate max-w-[100px]">
+            <span className="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 truncate max-w-[90px]">
               {activeSkillName}
             </span>
           )}
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          <span className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums">
-            {creditsRemaining}/{dailyLimit}
-          </span>
+          <a
+            href="/claim"
+            className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums hover:text-emerald-400"
+            title="Credits & referrals"
+          >
+            {creditsRemaining + bonusCredits} credits
+          </a>
+          <a href="/secrets" className="hidden sm:inline text-[11px] text-zinc-500 mr-1 hover:text-emerald-400">
+            Env
+          </a>
           <button
             onClick={() => setShowBackend(true)}
             className={cn(
@@ -288,11 +310,7 @@ export default function BuilderPage() {
           >
             <Database className="w-3.5 h-3.5" />
           </button>
-          <button
-            onClick={() => setShowSkills(true)}
-            className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800"
-            title="Skills"
-          >
+          <button onClick={() => setShowSkills(true)} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800" title="Skills">
             <Wand2 className="w-4 h-4" />
           </button>
           <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800">
@@ -301,10 +319,7 @@ export default function BuilderPage() {
           <a href="/account" className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800" title="Account">
             <User className="w-4 h-4" />
           </a>
-          <button
-            onClick={() => signOut({ callbackUrl: "/login" })}
-            className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800"
-          >
+          <button onClick={() => signOut({ callbackUrl: "/login" })} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800">
             <LogOut className="w-4 h-4" />
           </button>
         </div>
@@ -317,20 +332,14 @@ export default function BuilderPage() {
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center gap-1 px-3 py-2 border-b border-zinc-800">
             <button
-              onClick={() => setDesktopRightTab("preview")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs",
-                desktopRightTab === "preview" ? "bg-zinc-800 text-white" : "text-zinc-400"
-              )}
+              onClick={() => setDesktopRightTab("preview")} 
+              className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs", desktopRightTab === "preview" ? "bg-zinc-800 text-white" : "text-zinc-400")}
             >
               <Eye className="w-3.5 h-3.5" /> Preview
             </button>
             <button
               onClick={() => setDesktopRightTab("code")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs",
-                desktopRightTab === "code" ? "bg-zinc-800 text-white" : "text-zinc-400"
-              )}
+              className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs", desktopRightTab === "code" ? "bg-zinc-800 text-white" : "text-zinc-400")}
             >
               <Code2 className="w-3.5 h-3.5" /> Code
             </button>
@@ -339,12 +348,7 @@ export default function BuilderPage() {
             {desktopRightTab === "preview" ? (
               <PreviewPanel files={project.files} />
             ) : (
-              <CodePanel
-                files={project.files}
-                activePath={activePath}
-                onSelectFile={setActivePath}
-                onUpdateFile={updateFileContent}
-              />
+              <CodePanel files={project.files} activePath={activePath} onSelectFile={setActivePath} onUpdateFile={updateFileContent} />
             )}
           </div>
         </div>
@@ -355,35 +359,23 @@ export default function BuilderPage() {
           {mobileTab === "chat" && <ChatPanel {...chatProps} />}
           {mobileTab === "preview" && <PreviewPanel files={project.files} />}
           {mobileTab === "code" && (
-            <CodePanel
-              files={project.files}
-              activePath={activePath}
-              onSelectFile={setActivePath}
-              onUpdateFile={updateFileContent}
-            />
+            <CodePanel files={project.files} activePath={activePath} onSelectFile={setActivePath} onUpdateFile={updateFileContent} />
           )}
         </div>
         <nav className="shrink-0 border-t border-zinc-800 bg-zinc-950 pb-safe">
           <div className="flex items-center justify-around h-14">
-            {(
-              [
-                ["chat", MessageSquare, "Chat"],
-                ["preview", Eye, "Preview"],
-                ["code", Code2, "Code"],
-              ] as const
-            ).map(([id, Icon, label]) => (
-              <button
-                key={id}
-                onClick={() => setMobileTab(id)}
-                className={cn(
-                  "flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]",
-                  mobileTab === id ? "text-emerald-400" : "text-zinc-500"
-                )}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px]">{label}</span>
-              </button>
-            ))}
+            {([["chat", MessageSquare, "Chat"], ["preview", Eye, "Preview"], ["code", Code2, "Code"]] as const).map(
+              ([id, Icon, label]) => (
+                <button
+                  key={id}
+                  onClick={() => setMobileTab(id)}
+                  className={cn("flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]", mobileTab === id ? "text-emerald-400" : "text-zinc-500")}
+                >
+                  <Icon className="w-5 h-5" />
+                  <span className="text-[10px]">{label}</span>
+                </button>
+              )
+            )}
           </div>
         </nav>
       </div>
@@ -429,17 +421,16 @@ export default function BuilderPage() {
           <div className="w-full sm:max-w-md bg-zinc-900 border border-zinc-700 rounded-t-2xl sm:rounded-2xl p-5 space-y-4 pb-safe">
             <h2 className="font-medium text-zinc-100">Settings</h2>
             {session?.user && (
-              <p className="text-xs text-zinc-400">
-                Signed in as {session.user.email || session.user.name}
-              </p>
+              <p className="text-xs text-zinc-400">Signed in as {session.user.email || session.user.name}</p>
             )}
             <p className="text-xs text-zinc-400">
-              Credits: {creditsRemaining}/{dailyLimit} · used {creditsUsed}
+              Credits: {creditsRemaining + bonusCredits} (daily {creditsRemaining} + bonus {bonusCredits})
             </p>
-            <button
-              onClick={() => setShowSettings(false)}
-              className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium"
-            >
+            <div className="flex gap-2 text-sm">
+              <a href="/secrets" className="flex-1 text-center py-2 rounded-lg border border-zinc-700 hover:bg-zinc-800">Env secrets</a>
+              <a href="/claim" className="flex-1 text-center py-2 rounded-lg border border-zinc-700 hover:bg-zinc-800">Claim credits</a>
+            </div>
+            <button onClick={() => setShowSettings(false)} className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium">
               Done
             </button>
           </div>
