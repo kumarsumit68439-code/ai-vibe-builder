@@ -18,7 +18,7 @@ export default function LoginPage() {
     try {
       await signIn("google", { callbackUrl: "/" });
     } catch {
-      setError("Google sign-in is not available. Use email instead.");
+      setError("Google sign-in failed.");
       setLoading(false);
     }
   };
@@ -36,11 +36,7 @@ export default function LoginPage() {
         redirect: false,
       });
       if (res?.error) {
-        setError(
-          mode === "register"
-            ? "Could not register. Email may already exist or password too short."
-            : "Invalid email or password."
-        );
+        setError(mode === "register" ? "Could not register." : "Invalid email or password.");
         setLoading(false);
         return;
       }
@@ -48,10 +44,10 @@ export default function LoginPage() {
         window.location.href = "/";
         return;
       }
-      setError("Login failed. Try again.");
+      setError("Login failed.");
       setLoading(false);
     } catch {
-      setError("Something went wrong. Try again.");
+      setError("Something went wrong.");
       setLoading(false);
     }
   };
@@ -119,7 +115,7 @@ export default function LoginPage() {
               <input
                 type="password"
                 required
-                placeholder="Password (min 6)"
+                placeholder="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full h-11 pl-10 pr-3 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
@@ -127,13 +123,11 @@ export default function LoginPage() {
                 minLength={6}
               />
             </div>
-
             {error && <p className="text-xs text-red-400 text-center">{error}</p>}
-
             <button
               type="submit"
               disabled={loading}
-              className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-60"
+              className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60"
             >
               {loading ? "Please wait..." : mode === "login" ? "Sign in" : "Create account"}
               {!loading && <ArrowRight className="w-4 h-4" />}
@@ -144,28 +138,14 @@ export default function LoginPage() {
             {mode === "login" ? (
               <>
                 No account?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("register");
-                    setError("");
-                  }}
-                  className="text-emerald-400 hover:underline"
-                >
+                <button type="button" onClick={() => { setMode("register"); setError(""); }} className="text-emerald-400 hover:underline">
                   Register
                 </button>
               </>
             ) : (
               <>
                 Already have account?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("login");
-                    setError("");
-                  }}
-                  className="text-emerald-400 hover:underline"
-                >
+                <button type="button" onClick={() => { setMode("login"); setError(""); }} className="text-emerald-400 hover:underline">
                   Sign in
                 </button>
               </>
