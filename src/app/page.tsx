@@ -55,45 +55,104 @@ export default function BuilderPage() {
 
   useEffect(() => {
     if (!userKey) return;
-    const saved = localStorage.getItem(`vibe-project:${userKey}`);
-    if (saved) {
+    let cancelled = false;
+
+    (async () => {
+      let loaded = false;
       try {
-        const p: Project = JSON.parse(saved);
-        p.backend = { type: p.backend?.type || "none" };
-        setProject(p);
-        setActivePath(p.files[0]?.path || null);
+        const [pr, sk] = await Promise.all([
+          fetch("/api/project").then((r) => r.json()),
+          fetch("/api/skills").then((r) => r.json()),
+        ]);
+        if (cancelled) return;
+        if (pr.configured && pr.project) {
+          const p: Project = {
+            id: userKey,
+            name: pr.project.name || "Untitled App",
+            messages: pr.project.messages || [],
+            files: pr.project.files?.length ? pr.project.files : DEFAULT_FILES,
+            backend: { type: pr.project.backendType || "none" },
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          };
+          setProject(p);
+          setActivePath(p.files[0]?.path || null);
+          if (pr.project.activeSkillId) setActiveSkillId(pr.project.activeSkillId);
+          loaded = true;
+        }
+        if (sk.configured && Array.isArray(sk.skills)) {
+          setSkills(sk.skills);
+        }
       } catch {}
-    } else {
-      const newProject: Project = {
-        id: uuidv4(),
-        name: "Untitled App",
-        messages: [],
-        files: DEFAULT_FILES,
-        backend: { type: "none" },
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      setProject(newProject);
-      setActivePath(DEFAULT_FILES[0].path);
-    }
-    try {
-      const sk = localStorage.getItem(`vibe-skills:${userKey}`);
-      if (sk) setSkills(JSON.parse(sk));
-      const as = localStorage.getItem(`vibe-active-skill:${userKey}`);
-      if (as) setActiveSkillId(as === "null" ? null : as);
-    } catch {}
+
+      if (cancelled || loaded) return;
+
+      const saved = localStorage.getItem(`vibe-project:${userKey}`);
+      if (saved) {
+        try {
+          const p: Project = JSON.parse(saved);
+          p.backend = { type: p.backend?.type || "none" };
+          setProject(p);
+          setActivePath(p.files[0]?.path || null);
+        } catch {}
+      } else {
+        const newProject: Project = {
+          id: uuidv4(),
+          name: "Untitled App",
+          messages: [],
+          files: DEFAULT_FILES,
+          backend: { type: "none" },
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        setProject(newProject);
+        setActivePath(DEFAULT_FILES[0].path);
+      }
+      try {
+        const skl = localStorage.getItem(`vibe-skills:${userKey}`);
+        if (skl) setSkills(JSON.parse(skl));
+        const as = localStorage.getItem(`vibe-active-skill:${userKey}`);
+        if (as) setActiveSkillId(as === "null" ? null : as);
+      } catch {}
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [userKey]);
 
   useEffect(() => {
     if (!userKey || !project) return;
     const safe = { ...project, backend: { type: project.backend?.type || "none" } };
     localStorage.setItem(`vibe-project:${userKey}`, JSON.stringify(safe));
-  }, [project, userKey]);
+    const t = setTimeout(() => {
+      fetch("/api/project", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: project.name,
+          files: project.files,
+          messages: project.messages,
+          backendType: project.backend?.type || "none",
+          activeSkillId,
+        }),
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(t);
+  }, [project, userKey, activeSkillId]);
 
   useEffect(() => {
     if (!userKey) return;
     localStorage.setItem(`vibe-skills:${userKey}`, JSON.stringify(skills));
     localStorage.setItem(`vibe-active-skill:${userKey}`, activeSkillId || "null");
+    const t = setTimeout(() => {
+      fetch("/api/skills", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ skills }),
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(t);
   }, [skills, activeSkillId, userKey]);
 
   useEffect(() => {
