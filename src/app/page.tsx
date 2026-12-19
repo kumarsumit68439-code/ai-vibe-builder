@@ -133,10 +133,17 @@ export default function BuilderPage() {
         addMessage({ role: "assistant", content: data.error });
       } else {
         addMessage({ role: "assistant", content: data.message || "Updated." });
-        if (data.files && Array.isArray(data.files)) {
+        if (data.files && Array.isArray(data.files) && data.files.length) {
           updateFiles(data.files);
-          if (data.files[0]) setActivePath(data.files[0].path);
+          const main =
+            data.files.find(
+              (f: { path: string }) => f.path === "app/page.tsx" || f.path.endsWith("page.tsx")
+            ) || data.files[0];
+          if (main?.path) setActivePath(main.path);
           setDesktopRightTab("preview");
+          if (typeof window !== "undefined" && window.innerWidth < 768) {
+            setMobileTab("preview");
+          }
         }
       }
     } catch {
