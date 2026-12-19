@@ -42,8 +42,8 @@ export default function BuilderPage() {
   const [showBackend, setShowBackend] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
-  const [provider, setProvider] = useState<AIProvider>("hub");
-  const [model, setModel] = useState("gemini-3.8-flash");
+  const [provider, setProvider] = useState<AIProvider>("free");
+  const [model, setModel] = useState("free/glm-5.3-flash");
   const [creditsRemaining, setCreditsRemaining] = useState(5);
   const [creditsUsed, setCreditsUsed] = useState(0);
   const [dailyLimit, setDailyLimit] = useState(5);
