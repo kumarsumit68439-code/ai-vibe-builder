@@ -14,7 +14,15 @@ export async function POST(req: NextRequest) {
     const userId = (session.user as { id?: string }).id || session.user.email || "anon";
 
     const body = await req.json();
-    const { prompt, files, history, model: clientModel, provider: clientProvider } = body;
+    const {
+      prompt,
+      files,
+      history,
+      model: clientModel,
+      provider: clientProvider,
+      skillInstructions,
+      skillName,
+    } = body;
 
     if (!prompt) {
       return NextResponse.json({ error: "Prompt required" }, { status: 400 });
@@ -49,6 +57,11 @@ export async function POST(req: NextRequest) {
         ? `User backend: ${backend.type}. Use env vars for secrets, never hardcode keys.`
         : "No backend connected. Prefer local state.";
 
+    const skillBlock =
+      skillInstructions && String(skillInstructions).trim()
+        ? `\n\nACTIVE SKILL: "${skillName || "Custom"}"\nFollow these skill rules strictly:\n${String(skillInstructions).trim()}\n`
+        : "";
+
     const system = `You are an expert full-stack engineer in an AI App Builder (like Lovable).
 Build production UI with Next.js-style files that ALSO work in a browser React preview.
 
@@ -59,7 +72,7 @@ Rules:
 - Use ONLY React (hooks: useState, useEffect) and Tailwind className strings.
 - Do NOT import next/link, next/image, or external packages except React.
 - Make the UI look complete and interactive (buttons, state, layout).
-- ${backendHint}
+- ${backendHint}${skillBlock}
 
 Current files:
 ${fileSummary}
@@ -69,11 +82,11 @@ REQUIRED format when changing code:
 {
   "message": "What you built",
   "files": [
-    { "path": "app/page.tsx", "content": "export default function App() {\\n  return (\\n    <main className=\\"min-h-screen p-8 bg-zinc-950 text-white\\">...</main>\\n  );\\n}\\n", "language": "tsx" }
+    { "path": "app/page.tsx", "content": "export default function App() {\\n  return (\\n    <main className=\\"min-h-screen p-8\\">...</main>\\n  );\\n}\\n", "language": "tsx" }
   ]
 }
 \`\`\`
-Include FULL file content for every changed file. Always include app/page.tsx as the main screen.`;
+Include FULL file content. Always include app/page.tsx as the main screen.`;
 
     const messages = [
       { role: "system", content: system },
@@ -108,10 +121,7 @@ Include FULL file content for every changed file. Always include app/page.tsx as
         if (hubRes.ok) {
           const data = await hubRes.json();
           content =
-            data.choices?.[0]?.message?.content ||
-            data.content ||
-            data.message ||
-            "";
+            data.choices?.[0]?.message?.content || data.content || data.message || "";
         } else {
           lastError = `Hub: ${(await hubRes.text()).slice(0, 200)}`;
         }
@@ -137,7 +147,6 @@ Include FULL file content for every changed file. Always include app/page.tsx as
             parts: [{ text: m.content }],
           }));
         const systemText = messages.find((m) => m.role === "system")?.content || system;
-
         for (const gm of geminiModels) {
           try {
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gm)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
@@ -199,30 +208,6 @@ Include FULL file content for every changed file. Always include app/page.tsx as
           }
         } catch (e: unknown) {
           lastError = e instanceof Error ? e.message : "Groq failed";
-        }
-      }
-    }
-
-    if (!content && provider === "openrouter") {
-      const orKey = process.env.OPENROUTER_API_KEY;
-      if (orKey) {
-        try {
-          const orRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${orKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ model, messages, temperature: 0.4 }),
-          });
-          if (orRes.ok) {
-            const data = await orRes.json();
-            content = data.choices?.[0]?.message?.content || "";
-          } else {
-            lastError = `OpenRouter: ${(await orRes.text()).slice(0, 200)}`;
-          }
-        } catch (e: unknown) {
-          lastError = e instanceof Error ? e.message : "OpenRouter failed";
         }
       }
     }
