@@ -9,16 +9,12 @@ export type BackendType = "supabase" | "neon" | "mongodb" | "firebase" | "none";
 
 export interface BackendConfig {
   type: BackendType;
-  // Supabase
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   supabaseServiceKey?: string;
-  // Neon
   neonConnectionString?: string;
-  // MongoDB
   mongoUri?: string;
-  // Firebase
-  firebaseConfig?: string; // JSON string
+  firebaseConfig?: string;
 }
 
 export interface FileNode {
@@ -43,6 +39,14 @@ export interface Project {
   backend: BackendConfig;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  createdAt: number;
 }
 
 export const DEFAULT_FILES: FileNode[] = [
@@ -77,19 +81,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>{children}</body>
     </html>
   );
-}
-`,
-  },
-  {
-    path: "app/globals.css",
-    language: "css",
-    content: `@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-body {
-  margin: 0;
-  font-family: system-ui, sans-serif;
 }
 `,
   },
