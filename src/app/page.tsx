@@ -12,7 +12,8 @@ import {
   User,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
-import ChatPanel, { type AIProvider } from "@/components/ChatPanel";
+import ChatPanel from "@/components/ChatPanel";
+import { type AIProvider } from "@/lib/ai-models";
 import CodePanel from "@/components/CodePanel";
 import PreviewPanel from "@/components/PreviewPanel";
 import BackendPanel from "@/components/BackendPanel";
@@ -36,10 +37,9 @@ export default function BuilderPage() {
   const [activePath, setActivePath] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [showBackend, setShowBackend] = useState(false);
-  const [apiKey, setApiKey] = useState("");
   const [showSettings, setShowSettings] = useState(false);
-  const [provider, setProvider] = useState<AIProvider>("gemini");
-  const [model, setModel] = useState("gemini-2.0-flash");
+  const [provider, setProvider] = useState<AIProvider>("hub");
+  const [model, setModel] = useState("gemini-3.8-flash");
   const [creditsRemaining, setCreditsRemaining] = useState(5);
   const [creditsUsed, setCreditsUsed] = useState(0);
   const [dailyLimit, setDailyLimit] = useState(5);
@@ -92,10 +92,7 @@ export default function BuilderPage() {
 
   const updateFileContent = (path: string, content: string) => {
     if (!project) return;
-    const files = project.files.map((f) =>
-      f.path === path ? { ...f, content } : f
-    );
-    updateFiles(files);
+    updateFiles(project.files.map((f) => (f.path === path ? { ...f, content } : f)));
   };
 
   const addMessage = (msg: Omit<Message, "id" | "timestamp">) => {
@@ -103,10 +100,7 @@ export default function BuilderPage() {
       if (!p) return p;
       return {
         ...p,
-        messages: [
-          ...p.messages,
-          { ...msg, id: uuidv4(), timestamp: Date.now() },
-        ],
+        messages: [...p.messages, { ...msg, id: uuidv4(), timestamp: Date.now() }],
         updatedAt: Date.now(),
       };
     });
@@ -116,7 +110,6 @@ export default function BuilderPage() {
     if (!project) return;
     addMessage({ role: "user", content: text });
     setIsGenerating(true);
-
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
@@ -126,27 +119,20 @@ export default function BuilderPage() {
           files: project.files,
           backend: { type: project.backend.type },
           history: project.messages.slice(-8),
-          apiKey: apiKey || undefined,
           model,
           provider,
         }),
       });
-
       const data = await res.json();
-
       if (data.credits) {
         setCreditsRemaining(data.credits.remaining ?? creditsRemaining);
         setCreditsUsed(data.credits.used ?? creditsUsed);
       }
       if (data.dailyLimit) setDailyLimit(data.dailyLimit);
-
       if (data.error) {
         addMessage({ role: "assistant", content: data.error });
       } else {
-        addMessage({
-          role: "assistant",
-          content: data.message || "Updated the project.",
-        });
+        addMessage({ role: "assistant", content: data.message || "Updated." });
         if (data.files && Array.isArray(data.files)) {
           updateFiles(data.files);
           if (data.files[0]) setActivePath(data.files[0].path);
@@ -154,10 +140,7 @@ export default function BuilderPage() {
         }
       }
     } catch {
-      addMessage({
-        role: "assistant",
-        content: "Network error. Add Gemini API key in Settings (aistudio.google.com/apikey).",
-      });
+      addMessage({ role: "assistant", content: "Network error. Try again." });
     } finally {
       setIsGenerating(false);
     }
@@ -195,7 +178,6 @@ export default function BuilderPage() {
             className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[140px] sm:max-w-[200px] truncate"
           />
         </div>
-
         <div className="flex items-center gap-0.5 shrink-0">
           <span className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums">
             {creditsRemaining}/{dailyLimit}
@@ -203,7 +185,7 @@ export default function BuilderPage() {
           <button
             onClick={() => setShowBackend(true)}
             className={cn(
-              "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs transition",
+              "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs",
               project.backend.type !== "none"
                 ? "bg-emerald-500/15 text-emerald-400"
                 : "text-zinc-400 hover:bg-zinc-800"
@@ -214,22 +196,15 @@ export default function BuilderPage() {
               {project.backend.type === "none" ? "Backend" : project.backend.type}
             </span>
           </button>
-
-          <button
-            onClick={() => setShowSettings(true)}
-            className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800"
-          >
+          <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800">
             <Settings className="w-4 h-4" />
           </button>
-
           <a href="/account" className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800" title="Account">
             <User className="w-4 h-4" />
           </a>
-
           <button
             onClick={() => signOut({ callbackUrl: "/login" })}
             className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800"
-            title="Sign out"
           >
             <LogOut className="w-4 h-4" />
           </button>
@@ -289,39 +264,27 @@ export default function BuilderPage() {
             />
           )}
         </div>
-
         <nav className="shrink-0 border-t border-zinc-800 bg-zinc-950 pb-safe">
           <div className="flex items-center justify-around h-14">
-            <button
-              onClick={() => setMobileTab("chat")}
-              className={cn(
-                "flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]",
-                mobileTab === "chat" ? "text-emerald-400" : "text-zinc-500"
-              )}
-            >
-              <MessageSquare className="w-5 h-5" />
-              <span className="text-[10px]">Chat</span>
-            </button>
-            <button
-              onClick={() => setMobileTab("preview")}
-              className={cn(
-                "flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]",
-                mobileTab === "preview" ? "text-emerald-400" : "text-zinc-500"
-              )}
-            >
-              <Eye className="w-5 h-5" />
-              <span className="text-[10px]">Preview</span>
-            </button>
-            <button
-              onClick={() => setMobileTab("code")}
-              className={cn(
-                "flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]",
-                mobileTab === "code" ? "text-emerald-400" : "text-zinc-500"
-              )}
-            >
-              <Code2 className="w-5 h-5" />
-              <span className="text-[10px]">Code</span>
-            </button>
+            {(
+              [
+                ["chat", MessageSquare, "Chat"],
+                ["preview", Eye, "Preview"],
+                ["code", Code2, "Code"],
+              ] as const
+            ).map(([id, Icon, label]) => (
+              <button
+                key={id}
+                onClick={() => setMobileTab(id)}
+                className={cn(
+                  "flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]",
+                  mobileTab === id ? "text-emerald-400" : "text-zinc-500"
+                )}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px]">{label}</span>
+              </button>
+            ))}
           </div>
         </nav>
       </div>
@@ -346,23 +309,8 @@ export default function BuilderPage() {
               </p>
             )}
             <p className="text-xs text-zinc-400">
-              Credits: {creditsRemaining}/{dailyLimit} (used {creditsUsed} today)
+              Credits: {creditsRemaining}/{dailyLimit} · used {creditsUsed}
             </p>
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1.5">
-                AI API Key (Gemini free)
-              </label>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="AIza... or gsk_..."
-                className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2.5 text-sm text-zinc-200 focus:outline-none focus:ring-1 focus:ring-emerald-500/40"
-              />
-              <p className="text-xs text-zinc-500 mt-2">
-                Gemini: aistudio.google.com/apikey · Or GEMINI_API_KEY on Vercel
-              </p>
-            </div>
             <button
               onClick={() => setShowSettings(false)}
               className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium"
