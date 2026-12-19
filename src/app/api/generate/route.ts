@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getUserSecrets, useCredit, DAILY_LIMIT } from "@/lib/server-store";
-import { hubProviderName, type AIProvider } from "@/lib/ai-models";
+import { hubProviderName, usesApinex, APINEX_BASE, type AIProvider } from "@/lib/ai-models";
 
 const HUB_URL = process.env.API_HUB_URL || "https://xgpt10.cloud.run/api/v1/chat/completions";
 
@@ -14,15 +14,7 @@ export async function POST(req: NextRequest) {
     const userId = (session.user as { id?: string }).id || session.user.email || "anon";
 
     const body = await req.json();
-    const {
-      prompt,
-      files,
-      history,
-      model: clientModel,
-      provider: clientProvider,
-      skillInstructions,
-      skillName,
-    } = body;
+    const { prompt, files, history, model: clientModel, provider: clientProvider, skillInstructions, skillName } = body;
 
     if (!prompt) {
       return NextResponse.json({ error: "Prompt required" }, { status: 400 });
@@ -31,25 +23,37 @@ export async function POST(req: NextRequest) {
     const creditResult = useCredit(userId);
     if (!creditResult.ok) {
       return NextResponse.json(
-        {
-          error: `Daily limit reached (${DAILY_LIMIT}). Try again tomorrow.`,
-          credits: creditResult.credits,
-          dailyLimit: DAILY_LIMIT,
-        },
+        { error: `Daily limit reached (${DAILY_LIMIT}). Try again tomorrow.`, credits: creditResult.credits, dailyLimit: DAILY_LIMIT },
         { status: 429 }
       );
     }
 
     const secrets = getUserSecrets(userId);
     const backend = secrets.backend || body.backend || { type: "none" };
-    const provider = (clientProvider || secrets.provider || "hub") as AIProvider;
-    const model = clientModel || secrets.geminiModel || "gemini-3.8-flash";
+
+    let envSecretKeys: string[] = [];
+    let envSecretMap: Record<string, string> = { ...(secrets.envSecrets || {}) };
+    try {
+      const { getPlatformSupabase, isSupabaseConfigured } = await import("@/lib/supabase");
+      if (isSupabaseConfigured()) {
+        const sb = getPlatformSupabase()!;
+        const { data } = await sb.from("env_secrets").select("key_name, key_value").eq("user_id", userId);
+        if (data) {
+          for (const row of data) {
+            envSecretMap[row.key_name] = row.key_value;
+            envSecretKeys.push(row.key_name);
+          }
+        }
+      }
+    } catch {}
+    envSecretKeys = Object.keys(envSecretMap);
+
+    const backendType = backend?.type || "none";
+    const provider = (clientProvider || secrets.provider || "free") as AIProvider;
+    const model = clientModel || secrets.geminiModel || "free/glm-5.3-flash";
 
     const fileSummary = (files || [])
-      .map(
-        (f: { path: string; content?: string }) =>
-          `### ${f.path}\n\`\`\`\n${(f.content || "").slice(0, 1500)}\n\`\`\``
-      )
+      .map((f: { path: string; content?: string }) => `### ${f.path}\n\`\`\`\n${(f.content || "").slice(0, 1500)}\n\`\`\``)
       .join("\n\n");
 
     const backendHint =
@@ -62,17 +66,21 @@ export async function POST(req: NextRequest) {
         ? `\n\nACTIVE SKILL: "${skillName || "Custom"}"\nFollow these skill rules strictly:\n${String(skillInstructions).trim()}\n`
         : "";
 
-    const system = `You are an expert full-stack engineer in an AI App Builder (like Lovable).
-Build production UI with Next.js-style files that ALSO work in a browser React preview.
+    const system = `You are an expert full-stack engineer in an AI App Builder (like Lovable / Emergent).
+Build UI that runs in a browser React+Babel sandbox preview AND as Next.js files.
 
 Rules:
 - Short natural language reply first.
 - ALWAYS return a JSON code block with updated files when generating UI.
-- Prefer a single main file: app/page.tsx — a default export function component.
-- Use ONLY React (hooks: useState, useEffect) and Tailwind className strings.
-- Do NOT import next/link, next/image, or external packages except React.
-- Make the UI look complete and interactive (buttons, state, layout).
+- Main file MUST be app/page.tsx with: export default function App() { ... }
+- Use ONLY React (useState, useEffect) and Tailwind className strings. No TypeScript types.
+- NO imports of next/link, next/image, next/navigation, or any npm packages except React.
+- NO "use client". NO interface/type blocks. Keep code Babel-friendly.
+- UI must be complete: colors, layout, buttons with onClick state — not empty white page.
+- Root element should have min-h-screen and a visible background (e.g. bg-zinc-950 or bg-white).
 - ${backendHint}${skillBlock}
+- Available secret env keys (values server-side only, never print them): ${envSecretKeys.join(", ") || "none"}
+- If backend is connected (${backendType}), generate real client code for that backend using env keys.
 
 Current files:
 ${fileSummary}
@@ -82,7 +90,7 @@ REQUIRED format when changing code:
 {
   "message": "What you built",
   "files": [
-    { "path": "app/page.tsx", "content": "export default function App() {\\n  return (\\n    <main className=\\"min-h-screen p-8\\">...</main>\\n  );\\n}\\n", "language": "tsx" }
+    { "path": "app/page.tsx", "content": "export default function App() {\\n  const [n, setN] = React.useState(0);\\n  return (\\n    <main className=\\"min-h-screen p-8 bg-zinc-950 text-white\\">...</main>\\n  );\\n}\\n", "language": "tsx" }
   ]
 }
 \`\`\`
@@ -100,28 +108,42 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
     let content = "";
     let lastError = "";
 
+    // 0) APInex — free/* + multi-provider
+    const apinexKey = process.env.APINEX_API_KEY || process.env.APINEX_KEY;
+    if (apinexKey && (usesApinex(provider, model) || provider === "apinex" || provider === "free")) {
+      try {
+        const res = await fetch(`${APINEX_BASE}/chat/completions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apinexKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ model, messages, temperature: 0.4, stream: false }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          content = data.choices?.[0]?.message?.content || "";
+        } else {
+          lastError = `APInex: ${(await res.text()).slice(0, 200)}`;
+        }
+      } catch (e: unknown) {
+        lastError = e instanceof Error ? e.message : "APInex failed";
+      }
+    }
+
+    // 1) API Hub
     const hubKey = process.env.API_HUB_KEY || process.env.XGPT_API_KEY;
-    if (hubKey) {
+    if (!content && hubKey) {
       try {
         const hubProvider = hubProviderName(provider, model);
         const hubRes = await fetch(HUB_URL, {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${hubKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            provider: hubProvider,
-            model,
-            messages,
-            temperature: 0.4,
-            stream: false,
-          }),
+          headers: { Authorization: `Bearer ${hubKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: hubProvider, model, messages, temperature: 0.4, stream: false }),
         });
         if (hubRes.ok) {
           const data = await hubRes.json();
-          content =
-            data.choices?.[0]?.message?.content || data.content || data.message || "";
+          content = data.choices?.[0]?.message?.content || data.content || data.message || "";
         } else {
           lastError = `Hub: ${(await hubRes.text()).slice(0, 200)}`;
         }
@@ -130,22 +152,17 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
       }
     }
 
+    // 2) Gemini direct
     if (!content && (provider === "gemini" || provider === "hub")) {
       const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
       if (geminiKey) {
         const geminiModels = [
-          model.startsWith("gemini") ? model : "gemini-3.8-flash",
-          "gemini-3.8-flash",
-          "gemini-3.1-flash-lite",
-          "gemini-2.5-flash-lite",
+          model.startsWith("gemini") ? model : "gemini-2.0-flash",
           "gemini-2.0-flash",
         ];
         const contents = messages
           .filter((m) => m.role !== "system")
-          .map((m) => ({
-            role: m.role === "assistant" ? "model" : "user",
-            parts: [{ text: m.content }],
-          }));
+          .map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
         const systemText = messages.find((m) => m.role === "system")?.content || system;
         for (const gm of geminiModels) {
           try {
@@ -161,10 +178,7 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
             });
             if (geminiRes.ok) {
               const data = await geminiRes.json();
-              content =
-                data?.candidates?.[0]?.content?.parts
-                  ?.map((p: { text?: string }) => p.text || "")
-                  .join("") || "";
+              content = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "";
               if (content) break;
             } else {
               lastError = `Gemini: ${(await geminiRes.text()).slice(0, 200)}`;
@@ -176,29 +190,19 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
       }
     }
 
+    // 3) Groq
     if (!content && (provider === "groq" || provider === "hub")) {
       const groqKey = process.env.GROQ_API_KEY;
       if (groqKey) {
         const groqModel =
-          model.includes("llama") ||
-          model.includes("mixtral") ||
-          model.includes("gemma") ||
-          model.includes("deepseek")
+          model.includes("llama") || model.includes("mixtral") || model.includes("gemma") || model.includes("deepseek")
             ? model
             : "llama-3.3-70b-versatile";
         try {
           const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
-            headers: {
-              Authorization: `Bearer ${groqKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: groqModel,
-              messages,
-              temperature: 0.4,
-              max_tokens: 8192,
-            }),
+            headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ model: groqModel, messages, temperature: 0.4, max_tokens: 8192 }),
           });
           if (groqRes.ok) {
             const data = await groqRes.json();
@@ -215,7 +219,7 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
     if (!content) {
       return NextResponse.json(
         {
-          error: lastError || "AI not configured on server.",
+          error: lastError || "No AI provider configured. Set APINEX_API_KEY or API_HUB_KEY / GEMINI_API_KEY on the server.",
           credits: creditResult.credits,
           dailyLimit: DAILY_LIMIT,
         },
@@ -232,20 +236,13 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
         const parsed = JSON.parse(jsonMatch[1]);
         if (parsed.message) message = parsed.message;
         if (Array.isArray(parsed.files) && parsed.files.length) {
-          const map = new Map(
-            (files || []).map((f: { path: string; content?: string; language?: string }) => [
-              f.path,
-              { ...f },
-            ])
-          );
+          const map = new Map((files || []).map((f: { path: string; content?: string; language?: string }) => [f.path, { ...f }]));
           for (const f of parsed.files) {
             if (!f?.path || typeof f.content !== "string") continue;
             map.set(f.path, {
               path: f.path,
               content: f.content,
-              language:
-                f.language ||
-                (f.path.endsWith(".tsx") || f.path.endsWith(".ts") ? "tsx" : "txt"),
+              language: f.language || (f.path.endsWith(".tsx") || f.path.endsWith(".ts") ? "tsx" : "txt"),
             });
           }
           updatedFiles = Array.from(map.values());
@@ -257,11 +254,7 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
       const tsxMatch = content.match(/```(?:tsx|jsx|typescript|javascript)\s*([\s\S]*?)```/);
       if (tsxMatch && tsxMatch[1].trim().length > 20) {
         const map = new Map((files || []).map((f: any) => [f.path, { ...f }]));
-        map.set("app/page.tsx", {
-          path: "app/page.tsx",
-          content: tsxMatch[1].trim(),
-          language: "tsx",
-        });
+        map.set("app/page.tsx", { path: "app/page.tsx", content: tsxMatch[1].trim(), language: "tsx" });
         updatedFiles = Array.from(map.values());
         if (!jsonMatch) {
           message = content.replace(/```[\s\S]*?```/g, "").trim() || "Updated app/page.tsx";
