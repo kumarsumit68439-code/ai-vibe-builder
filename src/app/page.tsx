@@ -10,6 +10,7 @@ import {
   MessageSquare,
   LogOut,
   User,
+  Wand2,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import ChatPanel from "@/components/ChatPanel";
@@ -17,11 +18,13 @@ import { type AIProvider } from "@/lib/ai-models";
 import CodePanel from "@/components/CodePanel";
 import PreviewPanel from "@/components/PreviewPanel";
 import BackendPanel from "@/components/BackendPanel";
+import SkillsPanel from "@/components/SkillsPanel";
 import {
   Project,
   Message,
   FileNode,
   DEFAULT_FILES,
+  Skill,
   cn,
 } from "@/lib/utils";
 import { v4 as uuidv4 } from "uuid";
@@ -38,42 +41,60 @@ export default function BuilderPage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [showBackend, setShowBackend] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showSkills, setShowSkills] = useState(false);
   const [provider, setProvider] = useState<AIProvider>("hub");
   const [model, setModel] = useState("gemini-3.8-flash");
   const [creditsRemaining, setCreditsRemaining] = useState(5);
   const [creditsUsed, setCreditsUsed] = useState(0);
   const [dailyLimit, setDailyLimit] = useState(5);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [activeSkillId, setActiveSkillId] = useState<string | null>(null);
+
+  const userKey =
+    (session?.user as { id?: string } | undefined)?.id || session?.user?.email || null;
 
   useEffect(() => {
-    const saved = localStorage.getItem("vibe-project");
+    if (!userKey) return;
+    const saved = localStorage.getItem(`vibe-project:${userKey}`);
     if (saved) {
       try {
         const p: Project = JSON.parse(saved);
         p.backend = { type: p.backend?.type || "none" };
         setProject(p);
         setActivePath(p.files[0]?.path || null);
-        return;
       } catch {}
+    } else {
+      const newProject: Project = {
+        id: uuidv4(),
+        name: "Untitled App",
+        messages: [],
+        files: DEFAULT_FILES,
+        backend: { type: "none" },
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      setProject(newProject);
+      setActivePath(DEFAULT_FILES[0].path);
     }
-    const newProject: Project = {
-      id: uuidv4(),
-      name: "Untitled App",
-      messages: [],
-      files: DEFAULT_FILES,
-      backend: { type: "none" },
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    setProject(newProject);
-    setActivePath(DEFAULT_FILES[0].path);
-  }, []);
+    try {
+      const sk = localStorage.getItem(`vibe-skills:${userKey}`);
+      if (sk) setSkills(JSON.parse(sk));
+      const as = localStorage.getItem(`vibe-active-skill:${userKey}`);
+      if (as) setActiveSkillId(as === "null" ? null : as);
+    } catch {}
+  }, [userKey]);
 
   useEffect(() => {
-    if (project) {
-      const safe = { ...project, backend: { type: project.backend?.type || "none" } };
-      localStorage.setItem("vibe-project", JSON.stringify(safe));
-    }
-  }, [project]);
+    if (!userKey || !project) return;
+    const safe = { ...project, backend: { type: project.backend?.type || "none" } };
+    localStorage.setItem(`vibe-project:${userKey}`, JSON.stringify(safe));
+  }, [project, userKey]);
+
+  useEffect(() => {
+    if (!userKey) return;
+    localStorage.setItem(`vibe-skills:${userKey}`, JSON.stringify(skills));
+    localStorage.setItem(`vibe-active-skill:${userKey}`, activeSkillId || "null");
+  }, [skills, activeSkillId, userKey]);
 
   useEffect(() => {
     fetch("/api/credits")
@@ -111,6 +132,7 @@ export default function BuilderPage() {
     addMessage({ role: "user", content: text });
     setIsGenerating(true);
     try {
+      const active = skills.find((s) => s.id === activeSkillId);
       const res = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -121,6 +143,8 @@ export default function BuilderPage() {
           history: project.messages.slice(-8),
           model,
           provider,
+          skillInstructions: active?.instructions,
+          skillName: active?.name,
         }),
       });
       const data = await res.json();
@@ -141,9 +165,7 @@ export default function BuilderPage() {
             ) || data.files[0];
           if (main?.path) setActivePath(main.path);
           setDesktopRightTab("preview");
-          if (typeof window !== "undefined" && window.innerWidth < 768) {
-            setMobileTab("preview");
-          }
+          if (typeof window !== "undefined" && window.innerWidth < 768) setMobileTab("preview");
         }
       }
     } catch {
@@ -174,6 +196,8 @@ export default function BuilderPage() {
     onModelChange: setModel,
   };
 
+  const activeSkillName = skills.find((s) => s.id === activeSkillId)?.name;
+
   return (
     <div className="h-[100dvh] flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
       <header className="h-12 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3 safe-area">
@@ -182,8 +206,13 @@ export default function BuilderPage() {
           <input
             value={project.name}
             onChange={(e) => setProject({ ...project, name: e.target.value })}
-            className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[140px] sm:max-w-[200px] truncate"
+            className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[120px] sm:max-w-[180px] truncate"
           />
+          {activeSkillName && (
+            <span className="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 truncate max-w-[100px]">
+              {activeSkillName}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           <span className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums">
@@ -199,9 +228,13 @@ export default function BuilderPage() {
             )}
           >
             <Database className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">
-              {project.backend.type === "none" ? "Backend" : project.backend.type}
-            </span>
+          </button>
+          <button
+            onClick={() => setShowSkills(true)}
+            className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800"
+            title="Skills"
+          >
+            <Wand2 className="w-4 h-4" />
           </button>
           <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800">
             <Settings className="w-4 h-4" />
@@ -295,6 +328,32 @@ export default function BuilderPage() {
           </div>
         </nav>
       </div>
+
+      {showSkills && (
+        <SkillsPanel
+          skills={skills}
+          activeSkillId={activeSkillId}
+          onChange={setSkills}
+          onSelect={setActiveSkillId}
+          onClose={() => setShowSkills(false)}
+          onCreateWithAI={async (name, goal) => {
+            const res = await fetch("/api/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                prompt: `Create a reusable AI skill named "${name}". Goal: ${goal}. Reply with ONLY the skill system instructions text (no JSON, no code), 3-8 sentences.`,
+                files: [],
+                history: [],
+                model,
+                provider,
+              }),
+            });
+            const data = await res.json();
+            if (data.error) throw new Error(data.error);
+            return data.message || goal;
+          }}
+        />
+      )}
 
       {showBackend && (
         <BackendPanel
