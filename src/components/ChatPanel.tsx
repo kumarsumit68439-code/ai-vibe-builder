@@ -3,8 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Send, Loader2, Sparkles } from "lucide-react";
 import { Message, cn } from "@/lib/utils";
-
-export type AIProvider = "gemini" | "groq";
+import { PROVIDERS, MODELS, type AIProvider } from "@/lib/ai-models";
 
 interface ChatPanelProps {
   messages: Message[];
@@ -19,20 +18,6 @@ interface ChatPanelProps {
   onModelChange?: (m: string) => void;
 }
 
-const MODELS: Record<AIProvider, { id: string; label: string }[]> = {
-  gemini: [
-    { id: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
-    { id: "gemini-2.0-flash-lite", label: "Gemini 2.0 Flash Lite" },
-    { id: "gemini-1.5-flash", label: "Gemini 1.5 Flash" },
-    { id: "gemini-1.5-flash-8b", label: "Gemini 1.5 Flash 8B" },
-  ],
-  groq: [
-    { id: "llama-3.3-70b-versatile", label: "Llama 3.3 70B" },
-    { id: "llama-3.1-8b-instant", label: "Llama 3.1 8B Instant" },
-    { id: "gemma2-9b-it", label: "Gemma2 9B" },
-  ],
-};
-
 export default function ChatPanel({
   messages,
   onSend,
@@ -40,13 +25,14 @@ export default function ChatPanel({
   creditsRemaining = 5,
   creditsUsed = 0,
   dailyLimit = 5,
-  provider = "gemini",
-  model = "gemini-2.0-flash",
+  provider = "hub",
+  model = "gemini-3.8-flash",
   onProviderChange,
   onModelChange,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
+  const models = MODELS[provider] || MODELS.hub;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -69,8 +55,8 @@ export default function ChatPanel({
             <span className="text-sm font-medium text-zinc-200">Chat</span>
           </div>
           <span className="text-[11px] text-zinc-400 tabular-nums">
-            Credits: <span className="text-emerald-400">{creditsRemaining}</span>/{dailyLimit}
-            <span className="text-zinc-600"> · used {creditsUsed}</span>
+            <span className="text-emerald-400">{creditsRemaining}</span>/{dailyLimit}
+            <span className="text-zinc-600"> · {creditsUsed} used</span>
           </span>
         </div>
         <div className="flex gap-2">
@@ -79,19 +65,21 @@ export default function ChatPanel({
             onChange={(e) => {
               const p = e.target.value as AIProvider;
               onProviderChange?.(p);
-              onModelChange?.(MODELS[p][0].id);
+              const list = MODELS[p] || MODELS.hub;
+              onModelChange?.(list[0].id);
             }}
-            className="flex-1 h-8 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 px-2 focus:outline-none focus:ring-1 focus:ring-emerald-500/40"
+            className="flex-1 h-8 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 px-2 focus:outline-none focus:ring-1 focus:ring-emerald-500/40 max-w-[45%]"
           >
-            <option value="gemini">Gemini (free)</option>
-            <option value="groq">Groq (free)</option>
+            {PROVIDERS.map((p) => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
           </select>
           <select
             value={model}
             onChange={(e) => onModelChange?.(e.target.value)}
             className="flex-1 h-8 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 px-2 focus:outline-none focus:ring-1 focus:ring-emerald-500/40"
           >
-            {MODELS[provider].map((m) => (
+            {models.map((m) => (
               <option key={m.id} value={m.id}>{m.label}</option>
             ))}
           </select>
@@ -100,9 +88,8 @@ export default function ChatPanel({
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.length === 0 && (
-          <div className="text-center text-zinc-500 text-sm mt-12 space-y-2">
+          <div className="text-center text-zinc-500 text-sm mt-12">
             <p>Describe the app you want to build.</p>
-            <p className="text-xs">Each message uses 1 daily credit.</p>
           </div>
         )}
         {messages.map((msg) => (
@@ -140,7 +127,7 @@ export default function ChatPanel({
                 handleSubmit(e);
               }
             }}
-            placeholder="Describe changes or new features..."
+            placeholder="Describe changes..."
             rows={2}
             className="w-full resize-none rounded-xl bg-zinc-900 border border-zinc-700 px-4 py-3 pr-12 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
             disabled={isGenerating || creditsRemaining <= 0}
