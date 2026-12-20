@@ -2,15 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import {
-  Code2,
-  Eye,
-  Database,
-  Settings,
-  Sparkles,
-  MessageSquare,
-  LogOut,
-  User,
-  Wand2,
+  Code2, Eye, Database, Settings, Sparkles, MessageSquare, LogOut, User, Wand2,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import ChatPanel from "@/components/ChatPanel";
@@ -19,13 +11,9 @@ import CodePanel from "@/components/CodePanel";
 import PreviewPanel from "@/components/PreviewPanel";
 import BackendPanel from "@/components/BackendPanel";
 import SkillsPanel from "@/components/SkillsPanel";
+import WorkshopGate from "@/components/WorkshopGate";
 import {
-  Project,
-  Message,
-  FileNode,
-  DEFAULT_FILES,
-  Skill,
-  cn,
+  Project, Workshop, Message, FileNode, DEFAULT_FILES, Skill, cn,
 } from "@/lib/utils";
 import { v4 as uuidv4 } from "uuid";
 
@@ -35,6 +23,9 @@ type DesktopRightTab = "preview" | "code";
 export default function BuilderPage() {
   const { data: session } = useSession();
   const [project, setProject] = useState<Project | null>(null);
+  const [workshops, setWorkshops] = useState<Workshop[]>([]);
+  const [allProjects, setAllProjects] = useState<Project[]>([]);
+  const [activeWorkshopId, setActiveWorkshopId] = useState<string | null>(null);
   const [desktopRightTab, setDesktopRightTab] = useState<DesktopRightTab>("preview");
   const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
   const [activePath, setActivePath] = useState<string | null>(null);
@@ -51,6 +42,7 @@ export default function BuilderPage() {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [activeSkillId, setActiveSkillId] = useState<string | null>(null);
   const [activityLabel, setActivityLabel] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
 
   const userKey =
     (session?.user as { id?: string } | undefined)?.id || session?.user?.email || null;
@@ -59,66 +51,83 @@ export default function BuilderPage() {
     if (!userKey) return;
     let cancelled = false;
     (async () => {
-      let loaded = false;
       try {
-        const [pr, sk] = await Promise.all([
-          fetch("/api/project").then((r) => r.json()),
-          fetch("/api/skills").then((r) => r.json()),
-        ]);
-        if (cancelled) return;
-        if (pr.configured && pr.project) {
-          const p: Project = {
-            id: userKey,
-            name: pr.project.name || "Untitled App",
-            messages: pr.project.messages || [],
-            files: pr.project.files?.length ? pr.project.files : DEFAULT_FILES,
-            backend: { type: pr.project.backendType || "none" },
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          };
-          setProject(p);
-          setActivePath(p.files[0]?.path || null);
-          if (pr.project.activeSkillId) setActiveSkillId(pr.project.activeSkillId);
-          loaded = true;
+        const sk = await fetch("/api/skills").then((r) => r.json()).catch(() => ({}));
+        if (!cancelled && sk.configured && Array.isArray(sk.skills)) setSkills(sk.skills);
+      } catch {}
+      try {
+        const wsRaw = localStorage.getItem(`vibe-workshops:${userKey}`);
+        const prRaw = localStorage.getItem(`vibe-projects:${userKey}`);
+        const activeWs = localStorage.getItem(`vibe-active-workshop:${userKey}`);
+        const activePr = localStorage.getItem(`vibe-active-project:${userKey}`);
+        let wsList: Workshop[] = wsRaw ? JSON.parse(wsRaw) : [];
+        let prList: Project[] = prRaw ? JSON.parse(prRaw) : [];
+        if (!prList.length) {
+          const legacy = localStorage.getItem(`vibe-project:${userKey}`);
+          if (legacy) {
+            try {
+              const p: Project = JSON.parse(legacy);
+              p.id = p.id || uuidv4();
+              p.backend = { type: p.backend?.type || "none" };
+              if (!wsList.length) {
+                const w: Workshop = {
+                  id: uuidv4(), name: "My Workshop", projectIds: [p.id],
+                  createdAt: Date.now(), updatedAt: Date.now(),
+                };
+                p.workshopId = w.id;
+                wsList = [w];
+              } else {
+                p.workshopId = wsList[0].id;
+                if (!wsList[0].projectIds.includes(p.id)) wsList[0].projectIds.push(p.id);
+              }
+              prList = [p];
+            } catch {}
+          }
         }
-        if (sk.configured && Array.isArray(sk.skills)) setSkills(sk.skills);
-      } catch {}
-      if (cancelled || loaded) return;
-      const saved = localStorage.getItem(`vibe-project:${userKey}`);
-      if (saved) {
+        if (cancelled) return;
+        setWorkshops(wsList);
+        setAllProjects(prList);
+        const wsId = activeWs && wsList.some((w) => w.id === activeWs) ? activeWs : null;
+        setActiveWorkshopId(wsId);
+        if (wsId && activePr) {
+          const found = prList.find((p) => p.id === activePr);
+          if (found) {
+            found.backend = { type: found.backend?.type || "none" };
+            setProject(found);
+            setActivePath(found.files?.[0]?.path || null);
+          }
+        }
         try {
-          const p: Project = JSON.parse(saved);
-          p.backend = { type: p.backend?.type || "none" };
-          setProject(p);
-          setActivePath(p.files[0]?.path || null);
+          const skl = localStorage.getItem(`vibe-skills:${userKey}`);
+          if (skl) setSkills(JSON.parse(skl));
+          const as = localStorage.getItem(`vibe-active-skill:${userKey}`);
+          if (as) setActiveSkillId(as === "null" ? null : as);
         } catch {}
-      } else {
-        const newProject: Project = {
-          id: uuidv4(),
-          name: "Untitled App",
-          messages: [],
-          files: DEFAULT_FILES,
-          backend: { type: "none" },
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-        setProject(newProject);
-        setActivePath(DEFAULT_FILES[0].path);
-      }
-      try {
-        const skl = localStorage.getItem(`vibe-skills:${userKey}`);
-        if (skl) setSkills(JSON.parse(skl));
-        const as = localStorage.getItem(`vibe-active-skill:${userKey}`);
-        if (as) setActiveSkillId(as === "null" ? null : as);
       } catch {}
+      if (!cancelled) setHydrated(true);
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [userKey]);
 
   useEffect(() => {
+    if (!userKey || !hydrated) return;
+    localStorage.setItem(`vibe-workshops:${userKey}`, JSON.stringify(workshops));
+    localStorage.setItem(`vibe-projects:${userKey}`, JSON.stringify(allProjects));
+    if (activeWorkshopId) localStorage.setItem(`vibe-active-workshop:${userKey}`, activeWorkshopId);
+    if (project?.id) localStorage.setItem(`vibe-active-project:${userKey}`, project.id);
+  }, [userKey, hydrated, workshops, allProjects, activeWorkshopId, project?.id]);
+
+  useEffect(() => {
     if (!userKey || !project) return;
+    setAllProjects((list) => {
+      const idx = list.findIndex((p) => p.id === project.id);
+      if (idx >= 0) {
+        const next = [...list];
+        next[idx] = project;
+        return next;
+      }
+      return [...list, project];
+    });
     const safe = { ...project, backend: { type: project.backend?.type || "none" } };
     localStorage.setItem(`vibe-project:${userKey}`, JSON.stringify(safe));
     const t = setTimeout(() => {
@@ -141,14 +150,6 @@ export default function BuilderPage() {
     if (!userKey) return;
     localStorage.setItem(`vibe-skills:${userKey}`, JSON.stringify(skills));
     localStorage.setItem(`vibe-active-skill:${userKey}`, activeSkillId || "null");
-    const t = setTimeout(() => {
-      fetch("/api/skills", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ skills }),
-      }).catch(() => {});
-    }, 800);
-    return () => clearTimeout(t);
   }, [skills, activeSkillId, userKey]);
 
   useEffect(() => {
@@ -186,6 +187,13 @@ export default function BuilderPage() {
   const handleSend = async (text: string) => {
     if (!project) return;
     addMessage({ role: "user", content: text });
+    if (
+      project.messages.length === 0 &&
+      (!project.name || project.name === "Untitled App" || project.name.startsWith("New "))
+    ) {
+      const autoName = text.trim().slice(0, 48).replace(/\s+/g, " ") || "New Project";
+      setProject((p) => (p ? { ...p, name: autoName, updatedAt: Date.now() } : p));
+    }
     setIsGenerating(true);
     const parts: string[] = ["Generating"];
     const active = skills.find((s) => s.id === activeSkillId);
@@ -219,14 +227,7 @@ export default function BuilderPage() {
       if (data.error) {
         addMessage({ role: "assistant", content: data.error });
       } else {
-        let reply = data.message || "Updated.";
-        if (data.usage?.skill || data.usage?.backend) {
-          const u = [];
-          if (data.usage.skill) u.push(`Skill: ${data.usage.skill}`);
-          if (data.usage.backend) u.push(`Backend: ${data.usage.backend}`);
-          reply = `${reply}\n\n_${u.join(" · ")}_`;
-        }
-        addMessage({ role: "assistant", content: reply });
+        addMessage({ role: "assistant", content: data.message || "Updated." });
         if (data.files && Array.isArray(data.files) && data.files.length) {
           updateFiles(data.files);
           const main =
@@ -246,11 +247,77 @@ export default function BuilderPage() {
     }
   };
 
-  if (!project) {
+  const handleCreateWorkshop = (name: string) => {
+    const w: Workshop = {
+      id: uuidv4(), name, projectIds: [], createdAt: Date.now(), updatedAt: Date.now(),
+    };
+    setWorkshops((prev) => [...prev, w]);
+    setActiveWorkshopId(w.id);
+    setProject(null);
+  };
+
+  const handleSelectWorkshop = (id: string) => {
+    if (!id) { setActiveWorkshopId(null); setProject(null); return; }
+    setActiveWorkshopId(id);
+    setProject(null);
+  };
+
+  const handleCreateProject = (workshopId: string, name: string) => {
+    const p: Project = {
+      id: uuidv4(), name, workshopId, messages: [],
+      files: DEFAULT_FILES.map((f) => ({ ...f })),
+      backend: { type: "none" }, createdAt: Date.now(), updatedAt: Date.now(),
+    };
+    setAllProjects((prev) => [...prev, p]);
+    setWorkshops((prev) =>
+      prev.map((w) =>
+        w.id === workshopId
+          ? { ...w, projectIds: [...w.projectIds, p.id], updatedAt: Date.now() }
+          : w
+      )
+    );
+    setProject(p);
+    setActivePath(p.files[0]?.path || null);
+  };
+
+  const handleSelectProject = (projectId: string) => {
+    const found = allProjects.find((p) => p.id === projectId);
+    if (found) {
+      found.backend = { type: found.backend?.type || "none" };
+      setProject({ ...found });
+      setActivePath(found.files?.[0]?.path || null);
+    }
+  };
+
+  const handleDeleteProject = (projectId: string) => {
+    setAllProjects((prev) => prev.filter((p) => p.id !== projectId));
+    setWorkshops((prev) =>
+      prev.map((w) => ({ ...w, projectIds: w.projectIds.filter((id) => id !== projectId) }))
+    );
+    if (project?.id === projectId) setProject(null);
+  };
+
+  if (!userKey || !hydrated) {
     return (
       <div className="h-[100dvh] flex items-center justify-center bg-zinc-950 text-zinc-400">
         Loading...
       </div>
+    );
+  }
+
+  if (!activeWorkshopId || !project) {
+    return (
+      <WorkshopGate
+        workshops={workshops}
+        projects={allProjects}
+        activeWorkshopId={activeWorkshopId}
+        activeProjectId={project?.id || null}
+        onCreateWorkshop={handleCreateWorkshop}
+        onSelectWorkshop={handleSelectWorkshop}
+        onCreateProject={handleCreateProject}
+        onSelectProject={handleSelectProject}
+        onDeleteProject={handleDeleteProject}
+      />
     );
   }
 
@@ -274,7 +341,7 @@ export default function BuilderPage() {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
-      <header className="h-12 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3 safe-area">
+      <header className="h-12 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3">
         <div className="flex items-center gap-2 min-w-0">
           <Sparkles className="w-5 h-5 text-emerald-400 shrink-0" />
           <input
@@ -282,6 +349,14 @@ export default function BuilderPage() {
             onChange={(e) => setProject({ ...project, name: e.target.value })}
             className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[100px] sm:max-w-[160px] truncate"
           />
+          <button
+            type="button"
+            onClick={() => setProject(null)}
+            className="text-[10px] px-2 py-0.5 rounded-full border border-zinc-700 text-zinc-500 hover:text-zinc-300"
+            title="Switch project"
+          >
+            Projects
+          </button>
           {activeSkillName && (
             <span className="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 truncate max-w-[90px]">
               {activeSkillName}
@@ -289,23 +364,15 @@ export default function BuilderPage() {
           )}
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          <a
-            href="/claim"
-            className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums hover:text-emerald-400"
-            title="Credits & referrals"
-          >
+          <a href="/claim" className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums hover:text-emerald-400">
             {creditsRemaining + bonusCredits} credits
           </a>
-          <a href="/secrets" className="hidden sm:inline text-[11px] text-zinc-500 mr-1 hover:text-emerald-400">
-            Env
-          </a>
+          <a href="/secrets" className="hidden sm:inline text-[11px] text-zinc-500 mr-1 hover:text-emerald-400">Env</a>
           <button
             onClick={() => setShowBackend(true)}
             className={cn(
               "flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs",
-              project.backend.type !== "none"
-                ? "bg-emerald-500/15 text-emerald-400"
-                : "text-zinc-400 hover:bg-zinc-800"
+              project.backend.type !== "none" ? "bg-emerald-500/15 text-emerald-400" : "text-zinc-400 hover:bg-zinc-800"
             )}
           >
             <Database className="w-3.5 h-3.5" />
@@ -331,16 +398,10 @@ export default function BuilderPage() {
         </div>
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center gap-1 px-3 py-2 border-b border-zinc-800">
-            <button
-              onClick={() => setDesktopRightTab("preview")} 
-              className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs", desktopRightTab === "preview" ? "bg-zinc-800 text-white" : "text-zinc-400")}
-            >
+            <button onClick={() => setDesktopRightTab("preview")} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs", desktopRightTab === "preview" ? "bg-zinc-800 text-white" : "text-zinc-400")}>
               <Eye className="w-3.5 h-3.5" /> Preview
             </button>
-            <button
-              onClick={() => setDesktopRightTab("code")}
-              className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs", desktopRightTab === "code" ? "bg-zinc-800 text-white" : "text-zinc-400")}
-            >
+            <button onClick={() => setDesktopRightTab("code")} className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs", desktopRightTab === "code" ? "bg-zinc-800 text-white" : "text-zinc-400")}>
               <Code2 className="w-3.5 h-3.5" /> Code
             </button>
           </div>
@@ -362,15 +423,11 @@ export default function BuilderPage() {
             <CodePanel files={project.files} activePath={activePath} onSelectFile={setActivePath} onUpdateFile={updateFileContent} />
           )}
         </div>
-        <nav className="shrink-0 border-t border-zinc-800 bg-zinc-950 pb-safe">
+        <nav className="shrink-0 border-t border-zinc-800 bg-zinc-950">
           <div className="flex items-center justify-around h-14">
             {([["chat", MessageSquare, "Chat"], ["preview", Eye, "Preview"], ["code", Code2, "Code"]] as const).map(
               ([id, Icon, label]) => (
-                <button
-                  key={id}
-                  onClick={() => setMobileTab(id)}
-                  className={cn("flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]", mobileTab === id ? "text-emerald-400" : "text-zinc-500")}
-                >
+                <button key={id} onClick={() => setMobileTab(id)} className={cn("flex flex-col items-center gap-0.5 px-4 py-1 min-w-[64px]", mobileTab === id ? "text-emerald-400" : "text-zinc-500")}>
                   <Icon className="w-5 h-5" />
                   <span className="text-[10px]">{label}</span>
                 </button>
@@ -393,10 +450,7 @@ export default function BuilderPage() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 prompt: `Create a reusable AI skill named "${name}". Goal: ${goal}. Reply with ONLY the skill system instructions text (no JSON, no code), 3-8 sentences.`,
-                files: [],
-                history: [],
-                model,
-                provider,
+                files: [], history: [], model, provider,
               }),
             });
             const data = await res.json();
@@ -418,21 +472,19 @@ export default function BuilderPage() {
 
       {showSettings && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-zinc-900 border border-zinc-700 rounded-t-2xl sm:rounded-2xl p-5 space-y-4 pb-safe">
+          <div className="w-full sm:max-w-md bg-zinc-900 border border-zinc-700 rounded-t-2xl sm:rounded-2xl p-5 space-y-4">
             <h2 className="font-medium text-zinc-100">Settings</h2>
             {session?.user && (
               <p className="text-xs text-zinc-400">Signed in as {session.user.email || session.user.name}</p>
             )}
             <p className="text-xs text-zinc-400">
-              Credits: {creditsRemaining + bonusCredits} (daily {creditsRemaining} + bonus {bonusCredits})
+              Credits: {creditsRemaining + bonusCredits}
             </p>
             <div className="flex gap-2 text-sm">
-              <a href="/secrets" className="flex-1 text-center py-2 rounded-lg border border-zinc-700 hover:bg-zinc-800">Env secrets</a>
-              <a href="/claim" className="flex-1 text-center py-2 rounded-lg border border-zinc-700 hover:bg-zinc-800">Claim credits</a>
+              <a href="/secrets" className="flex-1 text-center py-2 rounded-lg border border-zinc-700 hover:bg-zinc-800">Env</a>
+              <a href="/claim" className="flex-1 text-center py-2 rounded-lg border border-zinc-700 hover:bg-zinc-800">Claim</a>
             </div>
-            <button onClick={() => setShowSettings(false)} className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium">
-              Done
-            </button>
+            <button onClick={() => setShowSettings(false)} className="w-full h-11 rounded-xl bg-emerald-600 text-white text-sm font-medium">Done</button>
           </div>
         </div>
       )}
