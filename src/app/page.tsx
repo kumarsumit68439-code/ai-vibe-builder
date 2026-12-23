@@ -98,6 +98,18 @@ export default function BuilderPage() {
           }
         }
         try {
+          const q = new URLSearchParams(window.location.search).get("open");
+          if (q) {
+            const found = prList.find((x) => x.id === q);
+            if (found) {
+              found.backend = { type: found.backend?.type || "none" };
+              setProject(found);
+              setActivePath(found.files?.[0]?.path || null);
+              if (found.workshopId) setActiveWorkshopId(found.workshopId);
+            }
+          }
+        } catch {}
+        try {
           const skl = localStorage.getItem(`vibe-skills:${userKey}`);
           if (skl) setSkills(JSON.parse(skl));
           const as = localStorage.getItem(`vibe-active-skill:${userKey}`);
@@ -364,8 +376,10 @@ export default function BuilderPage() {
           )}
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          <a href="/claim" className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums hover:text-emerald-400">
-            {creditsRemaining + bonusCredits} credits
+          <a href="/apps" className="text-[11px] text-emerald-400/90 mr-1 hover:text-emerald-300">Apps</a>
+          <a href="/publish" className="text-[11px] text-sky-400/90 mr-1 hover:text-sky-300">Publish</a>
+          <a href="/claim" className="text-[11px] text-zinc-500 mr-1 tabular-nums hover:text-emerald-400">
+            {creditsRemaining + bonusCredits}c
           </a>
           <a href="/secrets" className="hidden sm:inline text-[11px] text-zinc-500 mr-1 hover:text-emerald-400">Env</a>
           <button
@@ -462,29 +476,24 @@ export default function BuilderPage() {
 
       {showBackend && (
         <BackendPanel
-          config={project.backend}
-          onChange={(backend) =>
-            setProject({ ...project, backend: { type: backend.type }, updatedAt: Date.now() })
-          }
+          backend={project.backend}
+          onChange={(b) => setProject({ ...project, backend: b })}
           onClose={() => setShowBackend(false)}
         />
       )}
 
       {showSettings && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4">
-          <div className="w-full sm:max-w-md bg-zinc-900 border border-zinc-700 rounded-t-2xl sm:rounded-2xl p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center" onClick={() => setShowSettings(false)}>
+          <div className="w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-t-2xl sm:rounded-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
             <h2 className="font-medium text-zinc-100">Settings</h2>
-            {session?.user && (
-              <p className="text-xs text-zinc-400">Signed in as {session.user.email || session.user.name}</p>
-            )}
-            <p className="text-xs text-zinc-400">
-              Credits: {creditsRemaining + bonusCredits}
-            </p>
-            <div className="flex gap-2 text-sm">
-              <a href="/secrets" className="flex-1 text-center py-2 rounded-lg border border-zinc-700 hover:bg-zinc-800">Env</a>
-              <a href="/claim" className="flex-1 text-center py-2 rounded-lg border border-zinc-700 hover:bg-zinc-800">Claim</a>
+            <div className="grid grid-cols-2 gap-2 text-xs mb-3">
+              <a href="/apps" className="py-2 px-3 rounded-lg border border-emerald-500/30 text-emerald-300 text-center">My Apps</a>
+              <a href="/publish" className="py-2 px-3 rounded-lg border border-sky-500/30 text-sky-300 text-center">Publish</a>
+              <a href="/claim" className="py-2 px-3 rounded-lg border border-zinc-700 text-center">Credits</a>
+              <a href="/secrets" className="py-2 px-3 rounded-lg border border-zinc-700 text-center">Secrets</a>
             </div>
-            <button onClick={() => setShowSettings(false)} className="w-full h-11 rounded-xl bg-emerald-600 text-white text-sm font-medium">Done</button>
+            <button type="button" onClick={() => { setShowSettings(false); setProject(null); }} className="w-full text-left py-2 px-3 rounded-lg border border-zinc-700 hover:bg-zinc-800 text-sm">Workshops & projects</button>
+            <button onClick={() => setShowSettings(false)} className="w-full h-10 rounded-xl bg-zinc-800 text-sm">Close</button>
           </div>
         </div>
       )}
