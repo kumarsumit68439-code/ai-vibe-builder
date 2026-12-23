@@ -149,7 +149,7 @@ function boot(){
     }).join("\\n");
     var out;
     try{
-      out = Babel.transform(src, { presets: ["react"] }).code;
+      out = Babel.transform(src, { presets: [["react", { runtime: "classic" }]] }).code;
     }catch(be){
       showErr("Babel: "+(be.message||be));
       return;
@@ -158,6 +158,11 @@ function boot(){
       out = out.split("\\n").filter(function(l){ return l.trim().indexOf("import")!==0; }).join("\\n");
     }
     try{
+      if(typeof _jsx==="undefined"){
+        window._jsx=function(t,p,k){return React.createElement(t,p?Object.assign({},p,{key:k}):p);};
+        window._jsxs=window._jsx;
+        window._Fragment=React.Fragment;
+      }
       eval(out);
     }catch(ee){
       showErr("Runtime: "+(ee.message||ee));
