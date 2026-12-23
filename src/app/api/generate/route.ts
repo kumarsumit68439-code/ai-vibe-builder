@@ -72,12 +72,12 @@ Build UI that runs in a browser React+Babel sandbox preview AND as Next.js files
 Rules:
 - Short natural language reply first.
 - ALWAYS return a JSON code block with updated files when generating UI.
-- Main file MUST be app/page.tsx with: export default function App() { ... }
-- Use ONLY React (useState, useEffect) and Tailwind className strings. No TypeScript types.
-- NO imports of next/link, next/image, next/navigation, or any npm packages except React.
-- NO "use client". NO interface/type blocks. Keep code Babel-friendly.
-- UI must be complete: colors, layout, buttons with onClick state — not empty white page.
-- Root element should have min-h-screen and a visible background (e.g. bg-zinc-950 or bg-white).
+- Main file MUST be path "app/page.tsx" with EXACTLY: export default function App() { ... }
+- NEVER write import statements. React is a global. Use React.useState / React.useEffect OR destructure at top: const { useState, useEffect } = React;
+- NO next/*, NO npm packages, NO "use client", NO TypeScript types/interfaces.
+- UI MUST be visible: min-h-screen, dark or colored background, real content (not empty/white).
+- For games: canvas or div-based game loop with buttons. For apps: working forms/state. For websites: full sections.
+- Include FULL file content in JSON. Always update app/page.tsx.
 - ${backendHint}${skillBlock}
 - Available secret env keys (values server-side only, never print them): ${envSecretKeys.join(", ") || "none"}
 - If backend is connected (${backendType}), generate real client code for that backend using env keys.
@@ -108,7 +108,6 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
     let content = "";
     let lastError = "";
 
-    // 0) APInex — free/* + multi-provider
     const apinexKey = process.env.APINEX_API_KEY || process.env.APINEX_KEY;
     if (apinexKey && (usesApinex(provider, model) || provider === "apinex" || provider === "free")) {
       try {
@@ -131,7 +130,6 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
       }
     }
 
-    // 1) API Hub
     const hubKey = process.env.API_HUB_KEY || process.env.XGPT_API_KEY;
     if (!content && hubKey) {
       try {
@@ -152,7 +150,6 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
       }
     }
 
-    // 2) Gemini direct
     if (!content && (provider === "gemini" || provider === "hub")) {
       const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
       if (geminiKey) {
@@ -190,7 +187,6 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
       }
     }
 
-    // 3) Groq
     if (!content && (provider === "groq" || provider === "hub")) {
       const groqKey = process.env.GROQ_API_KEY;
       if (groqKey) {
@@ -230,24 +226,34 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
     let updatedFiles = files;
     let message = content;
 
-    const jsonMatch = content.match(/```json\s*([\s\S]*?)```/);
-    if (jsonMatch) {
-      try {
-        const parsed = JSON.parse(jsonMatch[1]);
-        if (parsed.message) message = parsed.message;
-        if (Array.isArray(parsed.files) && parsed.files.length) {
-          const map = new Map((files || []).map((f: { path: string; content?: string; language?: string }) => [f.path, { ...f }]));
-          for (const f of parsed.files) {
-            if (!f?.path || typeof f.content !== "string") continue;
-            map.set(f.path, {
-              path: f.path,
-              content: f.content,
-              language: f.language || (f.path.endsWith(".tsx") || f.path.endsWith(".ts") ? "tsx" : "txt"),
-            });
+    function tryParseFiles(raw: string): { message?: string; files?: any[] } | null {
+      try { return JSON.parse(raw); } catch { return null; }
+    }
+    let parsed: any = null;
+    const jsonMatch = content.match(/```json\s*([\s\S]*?)```/i);
+    if (jsonMatch) parsed = tryParseFiles(jsonMatch[1].trim());
+    if (!parsed) {
+      const brace = content.match(/\{[\s\S]*"files"\s*:\s*\[[\s\S]*\][\s\S]*\}/);
+      if (brace) parsed = tryParseFiles(brace[0]);
+    }
+    if (parsed) {
+      if (parsed.message) message = parsed.message;
+      if (Array.isArray(parsed.files) && parsed.files.length) {
+        const map = new Map((files || []).map((f: { path: string; content?: string; language?: string }) => [f.path, { ...f }]));
+        for (const f of parsed.files) {
+          if (!f?.path || typeof f.content !== "string") continue;
+          let c = f.content;
+          if (c.includes("\\n") && !c.includes("\n")) {
+            try { c = JSON.parse('"' + c.replace(/"/g, '\\"') + '"'); } catch {}
           }
-          updatedFiles = Array.from(map.values());
+          map.set(f.path, {
+            path: f.path,
+            content: c,
+            language: f.language || (f.path.endsWith(".tsx") || f.path.endsWith(".ts") ? "tsx" : "txt"),
+          });
         }
-      } catch {}
+        updatedFiles = Array.from(map.values());
+      }
     }
 
     if (updatedFiles === files || !updatedFiles?.length) {
@@ -258,6 +264,33 @@ Include FULL file content. Always include app/page.tsx as the main screen.`;
         updatedFiles = Array.from(map.values());
         if (!jsonMatch) {
           message = content.replace(/```[\s\S]*?```/g, "").trim() || "Updated app/page.tsx";
+        }
+      }
+    }
+
+    if (Array.isArray(updatedFiles) && updatedFiles.length) {
+      updatedFiles = updatedFiles.map((f: { path: string; content?: string; language?: string }) => {
+        let c = String(f.content || "");
+        c = c.replace(/^["']use client["'];?\s*/gim, "");
+        c = c.replace(/^\s*import\b[^\n]*$/gm, "");
+        c = c.replace(/import\s+[\s\S]*?from\s*["'][^"']+["']\s*;?/g, "");
+        if (/\buseState\s*\(/.test(c) && !/React\.useState/.test(c) && !/const\s*\{[^}]*useState/.test(c)) {
+          c = "const { useState, useEffect, useMemo, useCallback, useRef } = React;\n" + c;
+        }
+        return { ...f, content: c };
+      });
+      const hasPage = updatedFiles.some((f: { path: string }) =>
+        f.path === "app/page.tsx" || f.path.endsWith("/page.tsx") || f.path === "page.tsx"
+      );
+      if (!hasPage) {
+        const first = updatedFiles.find((f: { path: string; content?: string }) =>
+          (f.path.endsWith(".tsx") || f.path.endsWith(".jsx")) && (f.content || "").length > 30
+        );
+        if (first) {
+          updatedFiles = [
+            { path: "app/page.tsx", content: first.content, language: "tsx" },
+            ...updatedFiles,
+          ];
         }
       }
     }
