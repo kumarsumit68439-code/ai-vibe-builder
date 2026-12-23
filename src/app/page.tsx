@@ -476,7 +476,7 @@ export default function BuilderPage() {
 
       {showBackend && (
         <BackendPanel
-          backend={project.backend}
+          config={project.backend}
           onChange={(b) => setProject({ ...project, backend: b })}
           onClose={() => setShowBackend(false)}
         />
