@@ -4,6 +4,54 @@ import { sanitizeForPreview, buildRunnableHtml } from "@/lib/preview-sanitize";
 
 const memory = new Map<string, { html: string; name: string; userId: string; at: number }>();
 
+async function saveToSupabase(row: {
+  slug: string;
+  user_id: string;
+  name: string;
+  html: string;
+  project_id?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { getPlatformSupabase, isSupabaseConfigured } = await import("@/lib/supabase");
+    if (!isSupabaseConfigured()) {
+      return { ok: false, error: "Supabase not configured on server" };
+    }
+    const sb = getPlatformSupabase()!;
+    const { error } = await sb.from("published_apps").upsert(
+      {
+        slug: row.slug,
+        user_id: row.user_id,
+        name: row.name,
+        html: row.html,
+        project_id: row.project_id || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "slug" }
+    );
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (e: unknown) {
+    return { ok: false, error: e instanceof Error ? e.message : "Supabase save failed" };
+  }
+}
+
+async function loadFromSupabase(slug: string): Promise<{ html: string; name: string } | null> {
+  try {
+    const { getPlatformSupabase, isSupabaseConfigured } = await import("@/lib/supabase");
+    if (!isSupabaseConfigured()) return null;
+    const sb = getPlatformSupabase()!;
+    const { data, error } = await sb
+      .from("published_apps")
+      .select("html, name")
+      .eq("slug", slug)
+      .maybeSingle();
+    if (error || !data?.html) return null;
+    return { html: data.html, name: data.name || "Published App" };
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const session = await auth();
@@ -44,6 +92,10 @@ export async function POST(req: NextRequest) {
       html = buildRunnableHtml(src);
     }
 
+    if (!html || html.length < 50) {
+      return NextResponse.json({ error: "Empty HTML — generate UI first" }, { status: 400 });
+    }
+
     const slug =
       (projectId || "p").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) +
       "-" +
@@ -51,26 +103,27 @@ export async function POST(req: NextRequest) {
 
     memory.set(slug, { html, name: name || "Published App", userId, at: Date.now() });
 
-    try {
-      const { getPlatformSupabase, isSupabaseConfigured } = await import("@/lib/supabase");
-      if (isSupabaseConfigured()) {
-        const sb = getPlatformSupabase()!;
-        await sb.from("published_apps").upsert({
-          slug,
-          user_id: userId,
-          name: name || "Published App",
-          html,
-          updated_at: new Date().toISOString(),
-        });
-      }
-    } catch {}
+    const saved = await saveToSupabase({
+      slug,
+      user_id: userId,
+      name: name || "Published App",
+      html,
+      project_id: projectId,
+    });
+
+    if (!saved.ok) {
+      console.error("published_apps save failed:", saved.error);
+    }
 
     const origin = req.nextUrl.origin;
     return NextResponse.json({
       ok: true,
       slug,
       url: `${origin}/p/${slug}`,
-      message: "Published. Live URL ready.",
+      persisted: saved.ok,
+      message: saved.ok
+        ? "Published permanently. Live URL ready."
+        : `Published in memory only. Create published_apps table in Supabase. ${saved.error || ""}`,
     });
   } catch (e: unknown) {
     return NextResponse.json(
@@ -87,21 +140,11 @@ export async function GET(req: NextRequest) {
   const mem = memory.get(slug);
   if (mem) return NextResponse.json({ html: mem.html, name: mem.name });
 
-  try {
-    const { getPlatformSupabase, isSupabaseConfigured } = await import("@/lib/supabase");
-    if (isSupabaseConfigured()) {
-      const sb = getPlatformSupabase()!;
-      const { data } = await sb
-        .from("published_apps")
-        .select("html, name")
-        .eq("slug", slug)
-        .maybeSingle();
-      if (data?.html) {
-        memory.set(slug, { html: data.html, name: data.name, userId: "", at: Date.now() });
-        return NextResponse.json({ html: data.html, name: data.name });
-      }
-    }
-  } catch {}
+  const db = await loadFromSupabase(slug);
+  if (db) {
+    memory.set(slug, { html: db.html, name: db.name, userId: "", at: Date.now() });
+    return NextResponse.json({ html: db.html, name: db.name });
+  }
 
   return NextResponse.json({ error: "Not found" }, { status: 404 });
 }
