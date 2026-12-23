@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import {
   Code2, Eye, Database, Settings, Sparkles, MessageSquare, LogOut, User, Wand2,
+  Menu, X, LayoutGrid, Rocket, Gift, KeyRound, PanelLeftClose, PanelLeft,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import ChatPanel from "@/components/ChatPanel";
@@ -32,6 +33,7 @@ export default function BuilderPage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [showBackend, setShowBackend] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showNav, setShowNav] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
   const [provider, setProvider] = useState<AIProvider>("free");
   const [model, setModel] = useState("free/glm-5.3-flash");
@@ -353,18 +355,27 @@ export default function BuilderPage() {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
-      <header className="h-12 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3">
+      <header className="h-12 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3 gap-2">
         <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setShowNav(true)}
+            className="p-2 rounded-lg text-zinc-300 hover:bg-zinc-800 shrink-0"
+            title="Menu"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
           <Sparkles className="w-5 h-5 text-emerald-400 shrink-0" />
           <input
             value={project.name}
             onChange={(e) => setProject({ ...project, name: e.target.value })}
-            className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[100px] sm:max-w-[160px] truncate"
+            className="bg-transparent text-sm text-zinc-200 focus:outline-none max-w-[120px] sm:max-w-[180px] truncate"
           />
           <button
             type="button"
             onClick={() => setProject(null)}
-            className="text-[10px] px-2 py-0.5 rounded-full border border-zinc-700 text-zinc-500 hover:text-zinc-300"
+            className="text-[10px] px-2 py-0.5 rounded-full border border-zinc-700 text-zinc-500 hover:text-zinc-300 shrink-0"
             title="Switch project"
           >
             Projects
@@ -376,12 +387,7 @@ export default function BuilderPage() {
           )}
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          <a href="/apps" className="text-[11px] text-emerald-400/90 mr-1 hover:text-emerald-300">Apps</a>
-          <a href="/publish" className="text-[11px] text-sky-400/90 mr-1 hover:text-sky-300">Publish</a>
-          <a href="/claim" className="text-[11px] text-zinc-500 mr-1 tabular-nums hover:text-emerald-400">
-            {creditsRemaining + bonusCredits}c
-          </a>
-          <a href="/secrets" className="hidden sm:inline text-[11px] text-zinc-500 mr-1 hover:text-emerald-400">Env</a>
+          <span className="hidden sm:inline text-[11px] text-zinc-500 mr-1 tabular-nums">{creditsRemaining + bonusCredits}c</span>
           <button
             onClick={() => setShowBackend(true)}
             className={cn(
@@ -394,14 +400,8 @@ export default function BuilderPage() {
           <button onClick={() => setShowSkills(true)} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800" title="Skills">
             <Wand2 className="w-4 h-4" />
           </button>
-          <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800">
-            <Settings className="w-4 h-4" />
-          </button>
-          <a href="/account" className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800" title="Account">
-            <User className="w-4 h-4" />
-          </a>
-          <button onClick={() => signOut({ callbackUrl: "/login" })} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800">
-            <LogOut className="w-4 h-4" />
+          <button onClick={() => setShowNav(true)} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800" title="Pages menu">
+            <PanelLeft className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -450,6 +450,56 @@ export default function BuilderPage() {
           </div>
         </nav>
       </div>
+
+      {showNav && (
+        <div className="fixed inset-0 z-[60] flex">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setShowNav(false)} />
+          <aside className="relative z-10 w-[min(100%,300px)] h-full max-h-[100dvh] bg-zinc-950 border-r border-zinc-800 flex flex-col shadow-2xl">
+            <div className="h-12 shrink-0 px-4 border-b border-zinc-800 flex items-center justify-between">
+              <span className="text-sm font-medium text-zinc-100">Menu</span>
+              <button type="button" onClick={() => setShowNav(false)} className="p-2 rounded-lg text-zinc-400 hover:bg-zinc-800" aria-label="Close">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <nav className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-1">
+              <p className="px-2 py-1.5 text-[10px] uppercase tracking-wider text-zinc-600">Pages</p>
+              <a href="/apps" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800">
+                <LayoutGrid className="w-4 h-4 text-emerald-400 shrink-0" /> My Apps / Games
+              </a>
+              <a href="/publish" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800">
+                <Rocket className="w-4 h-4 text-sky-400 shrink-0" /> Publish
+              </a>
+              <a href="/claim" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800">
+                <Gift className="w-4 h-4 text-amber-400 shrink-0" /> Credits ({creditsRemaining + bonusCredits})
+              </a>
+              <a href="/secrets" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800">
+                <KeyRound className="w-4 h-4 text-violet-400 shrink-0" /> Secrets / Env
+              </a>
+              <a href="/account" className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800">
+                <User className="w-4 h-4 text-zinc-400 shrink-0" /> Account
+              </a>
+              <div className="h-px bg-zinc-800 my-2" />
+              <p className="px-2 py-1.5 text-[10px] uppercase tracking-wider text-zinc-600">Project</p>
+              <button type="button" onClick={() => { setShowNav(false); setProject(null); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800 text-left">
+                <PanelLeftClose className="w-4 h-4 text-zinc-400 shrink-0" /> Workshops & Projects
+              </button>
+              <button type="button" onClick={() => { setShowNav(false); setShowBackend(true); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800 text-left">
+                <Database className="w-4 h-4 text-emerald-400 shrink-0" /> Backend
+              </button>
+              <button type="button" onClick={() => { setShowNav(false); setShowSkills(true); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800 text-left">
+                <Wand2 className="w-4 h-4 text-violet-400 shrink-0" /> Skills
+              </button>
+              <button type="button" onClick={() => { setShowNav(false); setShowSettings(true); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-zinc-200 hover:bg-zinc-800 text-left">
+                <Settings className="w-4 h-4 text-zinc-400 shrink-0" /> Settings
+              </button>
+              <div className="h-px bg-zinc-800 my-2" />
+              <button type="button" onClick={() => signOut({ callbackUrl: "/login" })} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-red-400 hover:bg-zinc-800 text-left">
+                <LogOut className="w-4 h-4 shrink-0" /> Sign out
+              </button>
+            </nav>
+          </aside>
+        </div>
+      )}
 
       {showSkills && (
         <SkillsPanel
