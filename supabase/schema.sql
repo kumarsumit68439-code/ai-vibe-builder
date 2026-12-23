@@ -21,3 +21,27 @@ create table if not exists skills (
 );
 
 create index if not exists skills_user_id_idx on skills (user_id);
+
+-- Permanent published apps (never expire)
+create table if not exists published_apps (
+  slug text primary key,
+  user_id text not null,
+  name text not null default 'Published App',
+  html text not null,
+  project_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists published_apps_user_id_idx on published_apps (user_id);
+
+create table if not exists env_secrets (
+  id text primary key,
+  user_id text not null,
+  key_name text not null,
+  key_value text not null default '',
+  created_at timestamptz not null default now(),
+  unique (user_id, key_name)
+);
+
+create index if not exists env_secrets_user_id_idx on env_secrets (user_id);
