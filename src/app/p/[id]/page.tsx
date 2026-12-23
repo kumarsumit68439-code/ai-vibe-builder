@@ -1,6 +1,19 @@
 import { headers } from "next/headers";
 
-async function loadHtml(slug: string): Promise<string | null> {
+async function loadHtml(slug: string): Promise<{ html: string; name: string } | null> {
+  try {
+    const { getPlatformSupabase, isSupabaseConfigured } = await import("@/lib/supabase");
+    if (isSupabaseConfigured()) {
+      const sb = getPlatformSupabase()!;
+      const { data } = await sb
+        .from("published_apps")
+        .select("html, name")
+        .eq("slug", slug)
+        .maybeSingle();
+      if (data?.html) return { html: data.html, name: data.name || "App" };
+    }
+  } catch {}
+
   try {
     const h = await headers();
     const host = h.get("x-forwarded-host") || h.get("host") || "localhost:3000";
@@ -8,12 +21,13 @@ async function loadHtml(slug: string): Promise<string | null> {
     const res = await fetch(`${proto}://${host}/api/publish?slug=${encodeURIComponent(slug)}`, {
       cache: "no-store",
     });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.html || null;
-  } catch {
-    return null;
-  }
+    if (res.ok) {
+      const data = await res.json();
+      if (data.html) return { html: data.html, name: data.name || "App" };
+    }
+  } catch {}
+
+  return null;
 }
 
 export default async function PublishedPage({
@@ -22,11 +36,11 @@ export default async function PublishedPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const html = await loadHtml(id);
+  const result = await loadHtml(id);
 
-  if (!html) {
+  if (!result?.html) {
     return (
-      <html>
+      <html lang="en">
         <body
           style={{
             margin: 0,
@@ -37,20 +51,36 @@ export default async function PublishedPage({
             background: "#09090b",
             color: "#a1a1aa",
             fontFamily: "system-ui",
+            padding: "1.5rem",
+            textAlign: "center",
           }}
         >
-          <p>Published app not found or expired.</p>
+          <div>
+            <p style={{ color: "#fafafa", marginBottom: 8 }}>Published app not found</p>
+            <p style={{ fontSize: 13, maxWidth: 360 }}>
+              Link invalid hai, ya Supabase me published_apps table missing hai. Schema run karke Publish page se dubara publish karo.
+            </p>
+          </div>
         </body>
       </html>
     );
   }
 
   return (
-    <iframe
-      srcDoc={html}
-      title="published"
-      style={{ border: 0, width: "100%", height: "100vh", display: "block" }}
-      sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
-    />
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+        <title>{result.name}</title>
+      </head>
+      <body style={{ margin: 0, padding: 0 }}>
+        <iframe
+          srcDoc={result.html}
+          title={result.name}
+          style={{ border: 0, width: "100%", height: "100vh", display: "block" }}
+          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
+        />
+      </body>
+    </html>
   );
 }
